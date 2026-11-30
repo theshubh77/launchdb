@@ -26,7 +26,12 @@ import {
   Spinner,
   Bug,
   CheckCircle,
-  Sparkle
+  Sparkle,
+  Funnel,
+  ArrowsDownUp,
+  Check,
+  ArrowCounterClockwise,
+  SlidersHorizontal
 } from "@phosphor-icons/react";
 import DirectoryCard from "../components/DirectoryCard";
 import StarBorder from "../components/StarBorder";
@@ -34,15 +39,21 @@ import GlareEffect from "../components/GlareEffect";
 import ClickSpark from "../components/ClickSpark";
 import fallbackData from "../public/launchdb-fallback.json";
 import { addUtmToUrl, removeUtmFromUrl } from "./utils/url";
-
-interface DirectoryItem {
-  id: number;
-  name: string;
-  description: string;
-  submission_link: string;
-  domain_rating?: number | null;
-  dr_last_updated?: string | null;
-}
+import {
+  type DirectoryItem,
+  type PlatformFilter,
+  type DrFilter,
+  type SortOption,
+  DR_FILTER_OPTIONS,
+  SORT_OPTIONS,
+  getPlatformType,
+  cleanDirectoryName,
+  matchesDrFilter,
+  sortDirectories,
+  isValidPlatformFilter,
+  isValidDrFilter,
+  isValidSortOption,
+} from "./utils/directory";
 
 const processedFallbackData: DirectoryItem[] = (fallbackData as DirectoryItem[]).map((item) => ({
   ...item,
@@ -223,7 +234,15 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [search, setSearch] = useState("");
-  const [platformFilter, setPlatformFilter] = useState("all");
+  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
+  const [drFilter, setDrFilter] = useState<DrFilter>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("curated");
+  const [isDrDropdownOpen, setIsDrDropdownOpen] = useState(false);
+  const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
+  const [isMobileFilterModalOpen, setIsMobileFilterModalOpen] = useState(false);
+  const drDropdownRef = useRef<HTMLDivElement>(null);
+  const sortDropdownRef = useRef<HTMLDivElement>(null);
+  const hasHydratedQueryRef = useRef(false);
   const [visibleCount, setVisibleCount] = useState(24);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [mounted, setMounted] = useState(false);
@@ -450,11 +469,7 @@ export default function Home() {
   // Sorted list of directory names for report broken link dropdown
   const sortedDirectories = useMemo(() => {
     const dataset = allData.length > 0 ? allData : processedFallbackData;
-    return [...dataset].sort((a, b) => {
-      const cleanA = a.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "").toLowerCase();
-      const cleanB = b.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "").toLowerCase();
-      return cleanA.localeCompare(cleanB);
-    });
+    return sortDirectories(dataset, "name-asc");
   }, [allData]);
 
   // Filtered directories for dropdown search
@@ -462,7 +477,7 @@ export default function Home() {
     if (!dropdownSearch.trim()) return sortedDirectories;
     const searchLower = dropdownSearch.trim().toLowerCase();
     return sortedDirectories.filter((dir) => {
-      const cleanName = dir.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "").toLowerCase();
+      const cleanName = cleanDirectoryName(dir.name).toLowerCase();
       return cleanName.includes(searchLower);
     });
   }, [sortedDirectories, dropdownSearch]);
@@ -486,7 +501,7 @@ export default function Home() {
       document.documentElement.setAttribute("data-theme", currentTheme);
     }
 
-    // Check search params for ?submit or ?report flag
+    // Check search params for ?submit, ?report, and filter/sort state
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.has("submit")) {
@@ -496,8 +511,70 @@ export default function Home() {
         setIsSubmitModalOpen(true);
         setFormType("report");
       }
+
+      const querySearch = params.get("q");
+      if (querySearch) {
+        setSearch(querySearch);
+        setIsMobileSearchOpen(true);
+      }
+
+      const queryPlatform = params.get("platform");
+      if (isValidPlatformFilter(queryPlatform)) {
+        setPlatformFilter(queryPlatform);
+      }
+
+      const queryDr = params.get("dr");
+      if (isValidDrFilter(queryDr)) {
+        setDrFilter(queryDr);
+      }
+
+      const querySort = params.get("sort");
+      if (isValidSortOption(querySort)) {
+        setSortBy(querySort);
+      }
+
+      hasHydratedQueryRef.current = true;
     }
   }, []);
+
+  // Sync active search, filters, and sort order to URL query parameters
+  useEffect(() => {
+    if (typeof window === "undefined" || !hasHydratedQueryRef.current) return;
+
+    const url = new URL(window.location.href);
+    const trimmedSearch = search.trim();
+
+    if (trimmedSearch) {
+      url.searchParams.set("q", trimmedSearch);
+    } else {
+      url.searchParams.delete("q");
+    }
+
+    if (platformFilter !== "all") {
+      url.searchParams.set("platform", platformFilter);
+    } else {
+      url.searchParams.delete("platform");
+    }
+
+    if (drFilter !== "all") {
+      url.searchParams.set("dr", drFilter);
+    } else {
+      url.searchParams.delete("dr");
+    }
+
+    if (sortBy !== "curated") {
+      url.searchParams.set("sort", sortBy);
+    } else {
+      url.searchParams.delete("sort");
+    }
+
+    const nextRelativeUrl = url.pathname + url.search + url.hash;
+    const currentRelativeUrl =
+      window.location.pathname + window.location.search + window.location.hash;
+    if (nextRelativeUrl !== currentRelativeUrl) {
+      window.history.replaceState({}, "", nextRelativeUrl);
+    }
+  }, [search, platformFilter, drFilter, sortBy]);
 
   // Placeholders hint rotation interval
   useEffect(() => {
@@ -584,18 +661,6 @@ export default function Home() {
     };
   }, []);
 
-  // Platform classifier helper for counts
-  const getPlatformType = (name: string, link: string): string => {
-    const nameLower = name.toLowerCase();
-    const linkLower = link.toLowerCase();
-
-    if (nameLower.startsWith("r/") || /(?:^|[^a-z0-9-])reddit\.com(?:\/|\?|#|:|$)/i.test(linkLower)) return "reddit";
-    if (nameLower.startsWith("x/") || /(?:^|[^a-z0-9-])(?:x|twitter)\.com(?:\/|\?|#|:|$)/i.test(linkLower)) return "x";
-    if (nameLower.startsWith("fb/") || /(?:^|[^a-z0-9-])(facebook|fb)\.com(?:\/|\?|#|:|$)/i.test(linkLower)) return "facebook";
-    if (nameLower.startsWith("gh/") || /(?:^|[^a-z0-9-])github\.com(?:\/|\?|#|:|$)/i.test(linkLower)) return "github";
-    return "web";
-  };
-
   // Helper to map platform type to emoji for display prefixes
   const getPlatformEmoji = (name: string, link: string): string => {
     const platform = getPlatformType(name, link);
@@ -623,28 +688,91 @@ export default function Home() {
     }
   };
 
-  // Filter lists based on state
-  const filteredData = useMemo(() => {
+  // Filter by search and platform first so DR counts reflect active search/platform context
+  const searchAndPlatformFilteredData = useMemo(() => {
+    const searchLower = search.trim().toLowerCase();
     return allData.filter((item) => {
-      const matchSearch = 
-        item.name.toLowerCase().includes(search.toLowerCase()) || 
-        item.description.toLowerCase().includes(search.toLowerCase());
-      
+      const matchSearch =
+        !searchLower ||
+        item.name.toLowerCase().includes(searchLower) ||
+        item.description.toLowerCase().includes(searchLower);
+
       if (!matchSearch) return false;
       if (platformFilter === "all") return true;
-      
-      const itemPlatform = getPlatformType(item.name, item.submission_link);
-      return itemPlatform === platformFilter;
+
+      return getPlatformType(item.name, item.submission_link) === platformFilter;
     });
   }, [allData, search, platformFilter]);
 
-  // Reset items count when filter changes and scroll to top of directory grid if scrolled down
+  const drCounts = useMemo(() => {
+    const counts: Record<DrFilter, number> = {
+      all: searchAndPlatformFilteredData.length,
+      "70plus": 0,
+      "50plus": 0,
+      "30plus": 0,
+      under30: 0,
+    };
+
+    for (const item of searchAndPlatformFilteredData) {
+      if (typeof item.domain_rating !== "number" || Number.isNaN(item.domain_rating)) {
+        continue;
+      }
+      if (item.domain_rating >= 70) counts["70plus"]++;
+      if (item.domain_rating >= 50) counts["50plus"]++;
+      if (item.domain_rating >= 30) counts["30plus"]++;
+      if (item.domain_rating < 30) counts.under30++;
+    }
+
+    return counts;
+  }, [searchAndPlatformFilteredData]);
+
+  // Apply DR filter and sorting
+  const filteredData = useMemo(() => {
+    const drFiltered =
+      drFilter === "all"
+        ? searchAndPlatformFilteredData
+        : searchAndPlatformFilteredData.filter((item) =>
+            matchesDrFilter(item.domain_rating, drFilter)
+          );
+    return sortDirectories(drFiltered, sortBy);
+  }, [searchAndPlatformFilteredData, drFilter, sortBy]);
+
+  const activeDrOption = useMemo(
+    () => DR_FILTER_OPTIONS.find((opt) => opt.value === drFilter) ?? DR_FILTER_OPTIONS[0],
+    [drFilter]
+  );
+
+  const activeSortOption = useMemo(
+    () => SORT_OPTIONS.find((opt) => opt.value === sortBy) ?? SORT_OPTIONS[0],
+    [sortBy]
+  );
+
+  const activeMobileFilterCount =
+    (drFilter !== "all" ? 1 : 0) + (sortBy !== "curated" ? 1 : 0);
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    platformFilter !== "all" ||
+    drFilter !== "all" ||
+    sortBy !== "curated";
+
+  const handleResetFilters = useCallback(() => {
+    setSearch("");
+    setPlatformFilter("all");
+    setDrFilter("all");
+    setSortBy("curated");
+    setIsMobileSearchOpen(false);
+    setIsDrDropdownOpen(false);
+    setIsSortDropdownOpen(false);
+  }, []);
+
+  // Reset items count when filters/sort change and scroll to top of directory grid if scrolled down
   useEffect(() => {
     setVisibleCount(24);
     if (typeof window !== "undefined" && window.scrollY > 300 && sentinelRef.current) {
       sentinelRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [search, platformFilter]);
+  }, [search, platformFilter, drFilter, sortBy]);
 
   // Auto-detect platform from submission link
   const detectPlatformFromLink = (link: string): "web" | "reddit" | "x" | "facebook" | "github" => {
@@ -899,7 +1027,7 @@ export default function Home() {
 
   // Scroll lock when modal is open
   useEffect(() => {
-    if (isSubmitModalOpen) {
+    if (isSubmitModalOpen || isMobileFilterModalOpen) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
@@ -907,18 +1035,37 @@ export default function Home() {
     return () => {
       document.body.style.overflow = "";
     };
-  }, [isSubmitModalOpen]);
+  }, [isSubmitModalOpen, isMobileFilterModalOpen]);
 
-  // Click outside custom select dropdown to close it
+  // Click outside or press Escape to close custom dropdowns and filter popup
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (dropdownRef.current && !dropdownRef.current.contains(target)) {
         setIsDropdownOpen(false);
       }
+      if (drDropdownRef.current && !drDropdownRef.current.contains(target)) {
+        setIsDrDropdownOpen(false);
+      }
+      if (sortDropdownRef.current && !sortDropdownRef.current.contains(target)) {
+        setIsSortDropdownOpen(false);
+      }
     };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsDropdownOpen(false);
+        setIsDrDropdownOpen(false);
+        setIsSortDropdownOpen(false);
+        setIsMobileFilterModalOpen(false);
+      }
+    };
+
     document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
@@ -1376,7 +1523,7 @@ export default function Home() {
             "position": index + 1,
             "item": {
               "@type": "WebSite",
-              "name": item.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, ""),
+              "name": cleanDirectoryName(item.name),
               "description": item.description,
               "url": item.submission_link
             }
@@ -1532,6 +1679,20 @@ export default function Home() {
 
             <div className="filter-group">
               <button
+                type="button"
+                onClick={() => setIsMobileFilterModalOpen(true)}
+                className={`filter-chip mobile-filter-chip ${activeMobileFilterCount > 0 ? "active" : ""}`}
+                aria-haspopup="dialog"
+                aria-expanded={isMobileFilterModalOpen}
+                aria-label="Open filter and sort options"
+              >
+                <SlidersHorizontal size={16} weight="bold" />
+                <span>Filter</span>
+                {activeMobileFilterCount > 0 && (
+                  <span className="filter-count">{activeMobileFilterCount}</span>
+                )}
+              </button>
+              <button
                 onClick={() => setPlatformFilter("all")}
                 className={`filter-chip ${platformFilter === "all" ? "active" : ""}`}
               >
@@ -1576,18 +1737,141 @@ export default function Home() {
           </section>
         </div>
 
-        {/* Directory Stats */}
+        {/* Directory Stats & Filter/Sort Toolbar */}
         <div className="stats-bar">
-          <div>
-            Showing <span className="highlight">{filteredData.length}</span> of {allData.length} directories
-            {fetchError && <span style={{ color: "var(--reddit-text)", marginLeft: "0.5rem" }}>(Fallback Mode)</span>}
+          <div className="stats-summary">
+            <span>
+              Showing <span className="highlight">{filteredData.length}</span> of {allData.length} directories
+            </span>
+            {fetchError && <span style={{ color: "var(--reddit-text)" }}>(Fallback Mode)</span>}
           </div>
+
           {loading && (
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <div className="toolbar-loading">
               <Spinner size={18} className="animate-spin" />
-              Loading...
+              <span>Loading...</span>
             </div>
           )}
+
+          <div className="toolbar-actions">
+            {!loading && hasActiveFilters && (
+              <button
+                type="button"
+                className="toolbar-reset-btn"
+                onClick={handleResetFilters}
+                aria-label="Reset search, filters, and sort"
+              >
+                <ArrowCounterClockwise size={15} weight="bold" />
+                <span>Reset</span>
+              </button>
+            )}
+
+            {/* Domain Rating Filter Dropdown */}
+            <div className="toolbar-dropdown" ref={drDropdownRef}>
+              <button
+                type="button"
+                className={`toolbar-btn ${drFilter !== "all" ? "active" : ""}`}
+                onClick={() => {
+                  setIsDrDropdownOpen((prev) => !prev);
+                  setIsSortDropdownOpen(false);
+                }}
+                aria-haspopup="listbox"
+                aria-expanded={isDrDropdownOpen}
+                aria-label={`Filter by Domain Rating: ${activeDrOption.label}`}
+              >
+                <Funnel size={15} weight={drFilter !== "all" ? "fill" : "regular"} />
+                <span>{activeDrOption.shortLabel}</span>
+                <span className={`toolbar-caret ${isDrDropdownOpen ? "open" : ""}`}>
+                  <CaretDown size={13} weight="bold" />
+                </span>
+              </button>
+
+              {isDrDropdownOpen && (
+                <div className="toolbar-menu" role="listbox" aria-label="Filter by Domain Rating">
+                  {platformFilter !== "all" && platformFilter !== "web" && (
+                    <div className="toolbar-menu-hint">
+                      Domain Rating applies to Web Directories only.
+                    </div>
+                  )}
+                  {DR_FILTER_OPTIONS.map((option) => {
+                    const isSelected = option.value === drFilter;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`toolbar-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => {
+                          setDrFilter(option.value);
+                          setIsDrDropdownOpen(false);
+                        }}
+                      >
+                        <span>{option.label}</span>
+                        <span className="toolbar-option-meta">
+                          <span className="toolbar-option-count">{drCounts[option.value]}</span>
+                          {isSelected && (
+                            <span className="toolbar-option-check">
+                              <Check size={14} weight="bold" />
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Sort Order Dropdown */}
+            <div className="toolbar-dropdown" ref={sortDropdownRef}>
+              <button
+                type="button"
+                className={`toolbar-btn ${sortBy !== "curated" ? "active" : ""}`}
+                onClick={() => {
+                  setIsSortDropdownOpen((prev) => !prev);
+                  setIsDrDropdownOpen(false);
+                }}
+                aria-haspopup="listbox"
+                aria-expanded={isSortDropdownOpen}
+                aria-label={`Sort directories: ${activeSortOption.label}`}
+              >
+                <ArrowsDownUp size={15} weight={sortBy !== "curated" ? "bold" : "regular"} />
+                <span>Sort: {activeSortOption.shortLabel}</span>
+                <span className={`toolbar-caret ${isSortDropdownOpen ? "open" : ""}`}>
+                  <CaretDown size={13} weight="bold" />
+                </span>
+              </button>
+
+              {isSortDropdownOpen && (
+                <div className="toolbar-menu" role="listbox" aria-label="Sort directories">
+                  {SORT_OPTIONS.map((option) => {
+                    const isSelected = option.value === sortBy;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`toolbar-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => {
+                          setSortBy(option.value);
+                          setIsSortDropdownOpen(false);
+                        }}
+                      >
+                        <span>{option.label}</span>
+                        {isSelected && (
+                          <span className="toolbar-option-check">
+                            <Check size={14} weight="bold" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Cards Grid */}
@@ -1620,8 +1904,20 @@ export default function Home() {
             <SmileyXEyes size={48} className="empty-icon" />
             <h3 className="empty-title">No directories found</h3>
             <p className="empty-desc">
-              We couldn't find anything matching "{search}". Try adjusting your filters or search keywords.
+              {search.trim()
+                ? `We couldn't find anything matching "${search.trim()}". Try adjusting your filters or search keywords.`
+                : "No directories match your selected filters. Try widening or resetting your filters."}
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="empty-reset-btn"
+                onClick={handleResetFilters}
+              >
+                <ArrowCounterClockwise size={16} weight="bold" />
+                <span>Reset all filters</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1875,6 +2171,121 @@ export default function Home() {
           </p>
         </div>
       </footer>
+
+      {/* Mobile Filter & Sort Popup Modal */}
+      {isMobileFilterModalOpen && (
+        <div
+          className="modal-overlay"
+          onClick={() => setIsMobileFilterModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobileFilterModalTitle"
+        >
+          <div
+            className="modal-content mobile-filter-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="mobileFilterModalTitle" className="modal-title">
+                <SlidersHorizontal size={20} weight="bold" />
+                <span>Filter &amp; Sort</span>
+              </h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setIsMobileFilterModalOpen(false)}
+                aria-label="Close"
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="mobile-filter-modal-body">
+              <div className="mobile-filter-section">
+                <div className="mobile-filter-section-header">
+                  <ArrowsDownUp size={15} weight="bold" />
+                  <span>Sort By</span>
+                </div>
+                <div className="mobile-sort-grid" role="listbox" aria-label="Sort directories">
+                  {SORT_OPTIONS.map((option) => {
+                    const isSelected = option.value === sortBy;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`mobile-sort-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => setSortBy(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        {isSelected && <Check size={14} weight="bold" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mobile-filter-section">
+                <div className="mobile-filter-section-header">
+                  <Funnel size={15} weight="bold" />
+                  <span>Domain Rating</span>
+                </div>
+                {platformFilter !== "all" && platformFilter !== "web" && (
+                  <p className="mobile-filter-hint">
+                    Domain Rating applies to Web Directories only.
+                  </p>
+                )}
+                <div className="mobile-dr-list" role="listbox" aria-label="Filter by Domain Rating">
+                  {DR_FILTER_OPTIONS.map((option) => {
+                    const isSelected = option.value === drFilter;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`mobile-dr-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => setDrFilter(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        <span className="toolbar-option-meta">
+                          <span className="toolbar-option-count">{drCounts[option.value]}</span>
+                          {isSelected && (
+                            <span className="toolbar-option-check">
+                              <Check size={14} weight="bold" />
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="mobile-filter-footer">
+              <button
+                type="button"
+                className="mobile-filter-reset-btn"
+                onClick={handleResetFilters}
+                disabled={!hasActiveFilters}
+              >
+                <ArrowCounterClockwise size={15} weight="bold" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                className="mobile-filter-apply-btn"
+                onClick={() => setIsMobileFilterModalOpen(false)}
+              >
+                <span>Show {filteredData.length} {filteredData.length === 1 ? "Directory" : "Directories"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Submit Directory Popup Modal */}
       {isSubmitModalOpen && (
@@ -2152,7 +2563,7 @@ export default function Home() {
                                 return (
                                   <>
                                     {getPlatformIcon(matched.name, matched.submission_link, 16)}
-                                    <span>{matched.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "")}</span>
+                                    <span>{cleanDirectoryName(matched.name)}</span>
                                   </>
                                 );
                               }
@@ -2185,7 +2596,7 @@ export default function Home() {
                             {filteredDropdownDirs.length > 0 ? (
                               filteredDropdownDirs.map((dir) => {
                                 const isSelected = dir.name === reportDirName;
-                                const cleanName = dir.name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "");
+                                const cleanName = cleanDirectoryName(dir.name);
                                 return (
                                   <button
                                     key={dir.id}

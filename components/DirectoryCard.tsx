@@ -10,20 +10,53 @@ import {
   Globe 
 } from "@phosphor-icons/react";
 import BorderGlow from "./BorderGlow";
-
-interface DirectoryItem {
-  id: number;
-  name: string;
-  description: string;
-  submission_link: string;
-  domain_rating?: number | null;
-  dr_last_updated?: string | null;
-}
+import {
+  type DirectoryItem,
+  type PlatformType,
+  cleanDirectoryName,
+  getPlatformType,
+} from "../app/utils/directory";
 
 interface DirectoryCardProps {
   item: DirectoryItem;
   theme: "light" | "dark";
 }
+
+const PLATFORM_META: Record<
+  PlatformType,
+  { label: string; class: PlatformType; icon: React.ReactNode; tooltip: string }
+> = {
+  reddit: {
+    label: "Reddit",
+    class: "reddit",
+    icon: <RedditLogo size={16} weight="fill" />,
+    tooltip: "Reddit Community",
+  },
+  x: {
+    label: "X (Twitter)",
+    class: "x",
+    icon: <XLogo size={16} weight="bold" />,
+    tooltip: "X (Twitter) Community",
+  },
+  facebook: {
+    label: "Facebook",
+    class: "facebook",
+    icon: <FacebookLogo size={16} weight="fill" />,
+    tooltip: "Facebook Group",
+  },
+  github: {
+    label: "GitHub",
+    class: "github",
+    icon: <GithubLogo size={16} weight="fill" />,
+    tooltip: "GitHub Repository",
+  },
+  web: {
+    label: "Web Directory",
+    class: "web",
+    icon: <Globe size={16} weight="bold" />,
+    tooltip: "Web Directory",
+  },
+};
 
 export default function DirectoryCard({ item, theme }: DirectoryCardProps) {
   const { name, description, submission_link } = item;
@@ -40,56 +73,10 @@ export default function DirectoryCard({ item, theme }: DirectoryCardProps) {
   };
 
   const domain = getDomain(submission_link);
-  
-  // Categorize directory based on name and link patterns
-  const getPlatform = (name: string, link: string) => {
-    const nameLower = name.toLowerCase();
-    const linkLower = link.toLowerCase();
+  const platform = PLATFORM_META[getPlatformType(name, submission_link)];
 
-    if (nameLower.startsWith("r/") || /(?:^|[^a-z0-9-])reddit\.com(?:\/|\?|#|:|$)/i.test(linkLower)) {
-      return {
-        label: "Reddit",
-        class: "reddit",
-        icon: <RedditLogo size={16} weight="fill" />,
-        tooltip: "Reddit Community"
-      };
-    }
-    if (nameLower.startsWith("x/") || /(?:^|[^a-z0-9-])(?:x|twitter)\.com(?:\/|\?|#|:|$)/i.test(linkLower)) {
-      return {
-        label: "X (Twitter)",
-        class: "x",
-        icon: <XLogo size={16} weight="bold" />,
-        tooltip: "X (Twitter) Community"
-      };
-    }
-    if (nameLower.startsWith("fb/") || /(?:^|[^a-z0-9-])(?:facebook|fb)\.com(?:\/|\?|#|:|$)/i.test(linkLower)) {
-      return {
-        label: "Facebook",
-        class: "facebook",
-        icon: <FacebookLogo size={16} weight="fill" />,
-        tooltip: "Facebook Group"
-      };
-    }
-    if (nameLower.startsWith("gh/") || /(?:^|[^a-z0-9-])github\.com(?:\/|\?|#|:|$)/i.test(linkLower)) {
-      return {
-        label: "GitHub",
-        class: "github",
-        icon: <GithubLogo size={16} weight="fill" />,
-        tooltip: "GitHub Repository"
-      };
-    }
-    return {
-      label: "Web Directory",
-      class: "web",
-      icon: <Globe size={16} weight="bold" />,
-      tooltip: "Web Directory"
-    };
-  };
-
-  const platform = getPlatform(name, submission_link);
-  
   // Clean name: remove prefixes like "r/", "fb/", "gh/", "x/" for displaying
-  const cleanName = name.replace(/^(r\/|fb\/|gh\/|x\/)/i, "");
+  const cleanName = cleanDirectoryName(name);
 
   // Use Google Favicon Service
   const faviconUrl = domain 

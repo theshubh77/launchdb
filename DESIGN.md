@@ -55,7 +55,7 @@ We use Outfit for prominent headlines and Inter for clean, legible body copy, im
 ## 3. UI Component Structure
 The application is structured into the following semantic blocks:
 1. **Hero Header**: Displays the `LaunchDB` name, the source-of-truth tag, and a subtitle describing the database purpose.
-2. **Control & Filter Panel**: Integrates search and category chips with item counts.
+2. **Control & Filter Panel**: Integrates search and platform category chips with item counts, paired with the stats toolbar directly below for Domain Rating (DR) filtering (`All DR`, `DR 70+`, `DR 50+`, `DR 30+`, `DR < 30`), sorting (`Curated`, `Highest DR`, `Lowest DR`, `Name A → Z`, `Name Z → A`, `Newest Added`), and filter reset controls.
 3. **Directory Grid**: Multi-column responsive cards grid displaying [DirectoryCard](components/DirectoryCard.tsx) elements.
 4. **FAQ Section**: Simple card questions & answers providing critical context for visitors and scrapers.
 5. **Footer**: Clean footer showing license, credits, and link to the source repository.
