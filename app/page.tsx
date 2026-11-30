@@ -9,16 +9,11 @@ import {
   RedditLogo, 
   XLogo, 
   FacebookLogo, 
-  InstagramLogo,
-  LinkedinLogo,
-  MediumLogo,
   Globe, 
   RocketLaunch,
   ListPlus,
   SmileyXEyes,
   Lightning,
-  Sun,
-  Moon,
   X,
   Plus,
   CaretUp,
@@ -35,11 +30,15 @@ import {
   SquaresFour
 } from "@phosphor-icons/react";
 import DirectoryCard from "../components/DirectoryCard";
+import SiteNav from "../components/SiteNav";
+import SiteFooter from "../components/SiteFooter";
 import StarBorder from "../components/StarBorder";
 import GlareEffect from "../components/GlareEffect";
 import ClickSpark from "../components/ClickSpark";
 import fallbackData from "../public/launchdb-fallback.json";
 import { addUtmToUrl, removeUtmFromUrl } from "./utils/url";
+import { useTheme } from "./utils/useTheme";
+import { useHeroScrollEffect } from "./utils/useHeroScrollEffect";
 import {
   type DirectoryItem,
   type PlatformType,
@@ -63,64 +62,6 @@ const processedFallbackData: DirectoryItem[] = (fallbackData as DirectoryItem[])
 }));
 
 const AUTOMATE_LAUNCH_URL = "https://www.aidirectori.es/pricing?tab=directory-submissions&via=launchdb";
-
-interface FooterBadgeItem {
-  id: string;
-  name: string;
-  href: string;
-  // Use darkSrc & lightSrc if the badge has distinct theme assets
-  darkSrc?: string;
-  lightSrc?: string;
-  // Or use src if the badge uses a single image across both themes
-  src?: string;
-  alt: string;
-  height?: number;
-}
-
-// Featured badges & awards displayed in the footer infinite horizontal scroll marquee.
-// Add any additional badges here (Product Hunt, Devhunt, Uneed, etc.)!
-const FOOTER_BADGES: FooterBadgeItem[] = [
-  {
-    id: "peerlist-spotlight",
-    name: "LaunchDB on Peerlist",
-    href: "https://peerlist.io/theshubh77/project/launchdb",
-    darkSrc: "https://dqy38fnwh4fqs.cloudfront.net/website/project-spotlight/project-week-rank-three-dark.svg",
-    lightSrc: "https://dqy38fnwh4fqs.cloudfront.net/website/project-spotlight/project-week-rank-three-light.svg",
-    alt: "LaunchDB on Peerlist",
-    height: 56,
-  },
-  {
-    id: "product-hunt-follow",
-    name: "LaunchDB on Product Hunt",
-    href: "https://www.producthunt.com/products/launchdb?utm_source=badge-follow&utm_medium=badge&utm_source=badge-launchdb",
-    darkSrc: "https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1245584&theme=dark",
-    lightSrc: "https://api.producthunt.com/widgets/embed-image/v1/follow.svg?product_id=1245584&theme=light",
-    alt: "LaunchDB - 100+ Active Directories & Launchpads to Launch Your SaaS | Product Hunt",
-    height: 54,
-  },
-  {
-    id: "nick-launches-featured",
-    name: "LaunchDB on Nick Launches",
-    href: "https://nicklaunches.com/products/launchdb/?utm_source=launchdb.vercel.app&utm_medium=badge&utm_campaign=featured",
-    darkSrc: "https://nicklaunches.com/badges/featured-dark.png",
-    lightSrc: "https://nicklaunches.com/badges/featured.png",
-    alt: "LaunchDB on Nick Launches",
-    height: 56,
-  },
-  {
-    id: "saascity-featured",
-    name: "LaunchDB on SaasCity",
-    href: "https://saascity.io/live/launchdb",
-    darkSrc: "https://saascity.io/badges/featured-dark.svg",
-    lightSrc: "https://saascity.io/badges/featured-light.svg",
-    alt: "LaunchDB on SaasCity",
-    height: 54,
-  },
-];
-
-// Ensure enough badge repetitions in the marquee track so it seamlessly spans wide viewports without gaps
-const BADGE_REPEAT_COUNT = Math.max(1, Math.ceil(6 / Math.max(1, FOOTER_BADGES.length)));
-const MARQUEE_BADGES = Array.from({ length: BADGE_REPEAT_COUNT }, () => FOOTER_BADGES).flat();
 
 const setCookie = (name: string, value: string, hours: number) => {
   if (typeof window === "undefined") return;
@@ -274,16 +215,14 @@ export default function Home() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const hasHydratedQueryRef = useRef(false);
   const [visibleCount, setVisibleCount] = useState(24);
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const [mounted, setMounted] = useState(false);
+  const { theme, mounted, toggleTheme } = useTheme();
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isForceMobile, setIsForceMobile] = useState(false);
   const desktopMinWidthRef = useRef<number>(0);
-  const [showBackToTop, setShowBackToTop] = useState(false);
+  const { heroRef, showBackToTop } = useHeroScrollEffect<HTMLElement>();
   const [isSticky, setIsSticky] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const modalContentRef = useRef<HTMLDivElement>(null);
-  const heroRef = useRef<HTMLElement>(null);
 
   // Promo popup states
   const [showPromoPopup, setShowPromoPopup] = useState(false);
@@ -345,61 +284,6 @@ export default function Home() {
     // Re-trigger/show again after 120 seconds since they already interacted
     startStripTimer(120000);
   };
-
-  // Scroll handler for back to top button & hero blur animations
-  useEffect(() => {
-    let active = true;
-    let ticking = false;
-    
-    const handleScroll = () => {
-      if (!active) return;
-      
-      // Update back to top button state
-      if (window.scrollY > 300) {
-        setShowBackToTop(true);
-      } else {
-        setShowBackToTop(false);
-      }
-
-      // Optimize scroll animation using requestAnimationFrame
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          if (heroRef.current) {
-            const scrollY = window.scrollY;
-            const threshold = 50; // Threshold before starting the blur/fade effect
-            
-            if (scrollY < threshold) {
-              heroRef.current.style.filter = "none";
-              heroRef.current.style.opacity = "1";
-              heroRef.current.style.transform = "none";
-            } else if (scrollY < 400) {
-              const activeScroll = scrollY - threshold;
-              const blurValue = Math.min(activeScroll / 20, 12);
-              const opacityValue = Math.max(1 - activeScroll / 250, 0);
-              const translateY = activeScroll * 0.2;
-              heroRef.current.style.filter = blurValue > 0 ? `blur(${blurValue.toFixed(1)}px)` : "none";
-              heroRef.current.style.opacity = opacityValue.toString();
-              heroRef.current.style.transform = `translateY(${translateY.toFixed(1)}px)`;
-            } else {
-              heroRef.current.style.filter = "blur(12px)";
-              heroRef.current.style.opacity = "0";
-            }
-          }
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-    
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    // Initialize immediately in case page is loaded scrolled down
-    handleScroll();
-    
-    return () => {
-      active = false;
-      window.removeEventListener("scroll", handleScroll);
-    };
-  }, []);
 
   // IntersectionObserver to detect when the controls wrapper becomes sticky
   useEffect(() => {
@@ -517,21 +401,8 @@ export default function Home() {
 
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Sync theme with document attribute on mount
+  // Hydrate modal & filter/sort state from URL query parameters on mount
   useEffect(() => {
-    setMounted(true);
-    const savedTheme = localStorage.getItem("theme") as "light" | "dark";
-    if (savedTheme) {
-      setTheme(savedTheme);
-      document.documentElement.setAttribute("data-theme", savedTheme);
-    } else {
-      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      const currentTheme = document.documentElement.getAttribute("data-theme") as "light" | "dark" || systemTheme;
-      setTheme(currentTheme);
-      document.documentElement.setAttribute("data-theme", currentTheme);
-    }
-
-    // Check search params for ?submit, ?report, and filter/sort state
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.has("submit")) {
@@ -662,13 +533,6 @@ export default function Home() {
 
     return () => clearInterval(interval);
   }, [isSubmitModalOpen]);
-
-  const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
-    document.documentElement.setAttribute("data-theme", nextTheme);
-    localStorage.setItem("theme", nextTheme);
-  };
 
   // Fetch data on mount
   useEffect(() => {
@@ -1657,73 +1521,13 @@ export default function Home() {
         />
 
       <div className="top-header-group">
-        <nav className="top-nav">
-          <div className="container nav-container">
-            <a href="/" className="nav-logo">
-              <span className="logo-emoji">🚀</span>
-              <span className="logo-text">LaunchDB</span>
-            </a>
-            <div className="nav-actions">
-              <a
-                href="https://github.com/theshubh77/launchdb"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="nav-github-link"
-                title="GitHub"
-              >
-                <GithubLogo size={34} weight="light" />
-              </a>
-              <button
-                onClick={toggleTheme}
-                className="theme-toggle-btn"
-                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-                title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-              >
-                {mounted ? (
-                  theme === "dark" ? (
-                    <Sun size={34} weight="light" className="sun-icon" />
-                  ) : (
-                    <Moon size={34} weight="light" className="moon-icon" />
-                  )
-                ) : (
-                  <div className="theme-toggle-placeholder" />
-                )}
-              </button>
-              <a 
-                href="https://buymeacoffee.com/theshubh77"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bmc-link"
-                title="Buy Me a Coffee"
-              >
-                {mounted ? (
-                  <>
-                    <img 
-                      src="/assets/bmc-logo-dark.svg" 
-                      alt="Buy Me a Coffee" 
-                      className="bmc-logo bmc-logo-dark"
-                    />
-                    <img 
-                      src="/assets/bmc-logo-light.svg" 
-                      alt="Buy Me a Coffee" 
-                      className="bmc-logo bmc-logo-light"
-                    />
-                  </>
-                ) : (
-                  <div className="bmc-logo-placeholder" />
-                )}
-              </a>
-              <button
-                onClick={() => setIsSubmitModalOpen(true)}
-                className="nav-submit-btn"
-                title="Submit Directory"
-              >
-                <Plus size={18} weight="bold" />
-                <span className="nav-submit-text">Submit Directory</span>
-              </button>
-            </div>
-          </div>
-        </nav>
+        <SiteNav
+          theme={theme}
+          mounted={mounted}
+          onToggleTheme={toggleTheme}
+          onOpenSubmitModal={() => setIsSubmitModalOpen(true)}
+          activePath="/"
+        />
 
         <header ref={heroRef} className="hero-section">
           <div className="container">
@@ -2162,172 +1966,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="site-footer">
-        <div className="container footer-content">
-          {/* Infinite Horizontal Badges Marquee */}
-          <div className="badges-marquee-container peerlist-badge-container">
-            <div className="badges-marquee" aria-label="Featured Badges and Awards">
-              <div className="badges-track">
-                {MARQUEE_BADGES.map((badge, idx) => (
-                  <a 
-                    key={`badge-track-1-${badge.id}-${idx}`}
-                    href={badge.href} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="footer-badge-link peerlist-link"
-                    title={badge.name}
-                  >
-                    {badge.darkSrc && badge.lightSrc ? (
-                      <>
-                        <img
-                          src={badge.darkSrc}
-                          alt={badge.alt}
-                          title={badge.name}
-                          className="footer-badge-img peerlist-badge peerlist-badge-dark badge-theme-dark"
-                          style={{ width: "auto", height: `${badge.height || 56}px` }}
-                        />
-                        <img
-                          src={badge.lightSrc}
-                          alt={badge.alt}
-                          title={badge.name}
-                          className="footer-badge-img peerlist-badge peerlist-badge-light badge-theme-light"
-                          style={{ width: "auto", height: `${badge.height || 56}px` }}
-                        />
-                      </>
-                    ) : (
-                      <img
-                        src={badge.src}
-                        alt={badge.alt}
-                        title={badge.name}
-                        className="footer-badge-img"
-                        style={{ width: "auto", height: `${badge.height || 56}px` }}
-                      />
-                    )}
-                  </a>
-                ))}
-              </div>
-              <div className="badges-track" aria-hidden="true">
-                {MARQUEE_BADGES.map((badge, idx) => (
-                  <a 
-                    key={`badge-track-2-${badge.id}-${idx}`}
-                    href={badge.href} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="footer-badge-link peerlist-link"
-                    title={badge.name}
-                    tabIndex={-1}
-                  >
-                    {badge.darkSrc && badge.lightSrc ? (
-                      <>
-                        <img
-                          src={badge.darkSrc}
-                          alt={badge.alt}
-                          title={badge.name}
-                          className="footer-badge-img peerlist-badge peerlist-badge-dark badge-theme-dark"
-                          style={{ width: "auto", height: `${badge.height || 56}px` }}
-                        />
-                        <img
-                          src={badge.lightSrc}
-                          alt={badge.alt}
-                          title={badge.name}
-                          className="footer-badge-img peerlist-badge peerlist-badge-light badge-theme-light"
-                          style={{ width: "auto", height: `${badge.height || 56}px` }}
-                        />
-                      </>
-                    ) : (
-                      <img
-                        src={badge.src}
-                        alt={badge.alt}
-                        title={badge.name}
-                        className="footer-badge-img"
-                        style={{ width: "auto", height: `${badge.height || 56}px` }}
-                      />
-                    )}
-                  </a>
-                ))}
-              </div>
-            </div>
-          </div>
-          <p className="footer-text">
-            Built with <span className="pulsing-heart">❤️</span> by{" "}
-            <span className="footer-author-wrapper">
-              <a 
-                href="https://linktr.ee/theshubh77" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="footer-author-link"
-              >
-                Shubham Bhamare
-              </a>
-              <span className="author-tooltip">
-                <span className="author-tooltip-avatar">
-                  <img src="/assets/shubham-bhamare.webp" alt="Shubham Bhamare" />
-                </span>
-                <span className="author-tooltip-name">Shubham Bhamare</span>
-              </span>
-            </span>
-          </p>
-          <div className="footer-socials">
-            <a 
-              href="https://facebook.com/theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="Facebook" 
-              className="footer-social-link"
-            >
-              <FacebookLogo size={24} />
-            </a>
-            <a 
-              href="https://instagram.com/theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="Instagram" 
-              className="footer-social-link"
-            >
-              <InstagramLogo size={24} />
-            </a>
-            <a 
-              href="https://linkedin.com/in/theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="LinkedIn" 
-              className="footer-social-link"
-            >
-              <LinkedinLogo size={24} />
-            </a>
-            <a 
-              href="https://github.com/theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="GitHub" 
-              className="footer-social-link"
-            >
-              <GithubLogo size={24} />
-            </a>
-            <a 
-              href="https://x.com/theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="X" 
-              className="footer-social-link"
-            >
-              <XLogo size={24} />
-            </a>
-            <a 
-              href="https://medium.com/@theshubh77" 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              aria-label="Medium" 
-              className="footer-social-link"
-            >
-              <MediumLogo size={24} />
-            </a>
-          </div>
-          <p className="footer-disclosure">
-            Disclosure: To keep LaunchDB running, we may earn a commission from affiliate links, partner sponsorships, or support from community donations. Thank you for your support and understanding.
-          </p>
-        </div>
-      </footer>
+      <SiteFooter />
 
       {/* Mobile Filter & Sort Popup Modal */}
       {isMobileFilterModalOpen && (
