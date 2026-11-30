@@ -758,6 +758,10 @@ h1, h2, h3, h4, h5, h6 {
   z-index: 80;
 }
 
+.mobile-filter-chip {
+  display: none;
+}
+
 .stats-summary {
   display: flex;
   align-items: center;
@@ -765,12 +769,17 @@ h1, h2, h3, h4, h5, h6 {
   gap: 0.25rem 0.5rem;
 }
 
+@media (min-width: 640px) {
+  .stats-summary {
+    margin-right: auto;
+  }
+}
+
 .toolbar-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-left: auto;
 }
 
 .toolbar-loading {
@@ -923,27 +932,173 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 639px) {
+  .mobile-filter-chip {
+    display: inline-flex;
+  }
+
   .stats-bar {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
+  }
+
+  .stats-summary {
+    justify-content: center;
   }
 
   .toolbar-actions {
-    position: relative;
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
+    display: none;
   }
+}
 
-  .toolbar-dropdown {
-    position: static;
-  }
+/* Mobile Filter & Sort Popup Modal */
+.mobile-filter-modal {
+  max-width: 460px;
+  padding: 1.5rem;
+}
 
-  .toolbar-menu {
-    left: 0;
-    right: auto;
-    width: min(280px, 100%);
+.mobile-filter-modal .modal-header {
+  padding-top: 1.5rem;
+  margin-top: -1.5rem;
+  margin-bottom: 1rem;
+}
+
+.mobile-filter-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.mobile-filter-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mobile-filter-section-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mobile-filter-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: -0.2rem;
+}
+
+.mobile-sort-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+
+@media (max-width: 380px) {
+  .mobile-sort-grid {
+    grid-template-columns: 1fr;
   }
+}
+
+.mobile-sort-option,
+.mobile-dr-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--border-radius-md);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.mobile-sort-option:hover,
+.mobile-dr-option:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.mobile-sort-option.selected,
+.mobile-dr-option.selected {
+  background-color: var(--accent-soft);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.mobile-dr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mobile-filter-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.mobile-filter-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 2.75rem;
+  padding: 0 1.1rem;
+  border-radius: var(--border-radius-md);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.mobile-filter-reset-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.mobile-filter-reset-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mobile-filter-apply-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: var(--border-radius-md);
+  border: 1px solid var(--accent-primary);
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.mobile-filter-apply-btn:hover {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* Directory Grid */

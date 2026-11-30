@@ -30,7 +30,8 @@ import {
   Funnel,
   ArrowsDownUp,
   Check,
-  ArrowCounterClockwise
+  ArrowCounterClockwise,
+  SlidersHorizontal
 } from "@phosphor-icons/react";
 import DirectoryCard from "../components/DirectoryCard";
 import StarBorder from "../components/StarBorder";
@@ -238,6 +239,7 @@ export default function Home() {
   const [sortBy, setSortBy] = useState<SortOption>("curated");
   const [isDrDropdownOpen, setIsDrDropdownOpen] = useState(false);
   const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
+  const [isMobileFilterModalOpen, setIsMobileFilterModalOpen] = useState(false);
   const drDropdownRef = useRef<HTMLDivElement>(null);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
   const hasHydratedQueryRef = useRef(false);
@@ -745,6 +747,9 @@ export default function Home() {
     [sortBy]
   );
 
+  const activeMobileFilterCount =
+    (drFilter !== "all" ? 1 : 0) + (sortBy !== "curated" ? 1 : 0);
+
   const hasActiveFilters =
     search.trim() !== "" ||
     platformFilter !== "all" ||
@@ -1022,7 +1027,7 @@ export default function Home() {
 
   // Scroll lock when modal is open
   useEffect(() => {
-    if (isSubmitModalOpen) {
+    if (isSubmitModalOpen || isMobileFilterModalOpen) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "";
@@ -1030,9 +1035,9 @@ export default function Home() {
     return () => {
       document.body.style.overflow = "";
     };
-  }, [isSubmitModalOpen]);
+  }, [isSubmitModalOpen, isMobileFilterModalOpen]);
 
-  // Click outside or press Escape to close custom dropdowns
+  // Click outside or press Escape to close custom dropdowns and filter popup
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -1052,6 +1057,7 @@ export default function Home() {
         setIsDropdownOpen(false);
         setIsDrDropdownOpen(false);
         setIsSortDropdownOpen(false);
+        setIsMobileFilterModalOpen(false);
       }
     };
 
@@ -1673,6 +1679,20 @@ export default function Home() {
 
             <div className="filter-group">
               <button
+                type="button"
+                onClick={() => setIsMobileFilterModalOpen(true)}
+                className={`filter-chip mobile-filter-chip ${activeMobileFilterCount > 0 ? "active" : ""}`}
+                aria-haspopup="dialog"
+                aria-expanded={isMobileFilterModalOpen}
+                aria-label="Open filter and sort options"
+              >
+                <SlidersHorizontal size={16} weight="bold" />
+                <span>Filter</span>
+                {activeMobileFilterCount > 0 && (
+                  <span className="filter-count">{activeMobileFilterCount}</span>
+                )}
+              </button>
+              <button
                 onClick={() => setPlatformFilter("all")}
                 className={`filter-chip ${platformFilter === "all" ? "active" : ""}`}
               >
@@ -1726,14 +1746,14 @@ export default function Home() {
             {fetchError && <span style={{ color: "var(--reddit-text)" }}>(Fallback Mode)</span>}
           </div>
 
-          <div className="toolbar-actions">
-            {loading && (
-              <div className="toolbar-loading">
-                <Spinner size={18} className="animate-spin" />
-                <span>Loading...</span>
-              </div>
-            )}
+          {loading && (
+            <div className="toolbar-loading">
+              <Spinner size={18} className="animate-spin" />
+              <span>Loading...</span>
+            </div>
+          )}
 
+          <div className="toolbar-actions">
             {!loading && hasActiveFilters && (
               <button
                 type="button"
@@ -2151,6 +2171,121 @@ export default function Home() {
           </p>
         </div>
       </footer>
+
+      {/* Mobile Filter & Sort Popup Modal */}
+      {isMobileFilterModalOpen && (
+        <div
+          className="modal-overlay"
+          onClick={() => setIsMobileFilterModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobileFilterModalTitle"
+        >
+          <div
+            className="modal-content mobile-filter-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="mobileFilterModalTitle" className="modal-title">
+                <SlidersHorizontal size={20} weight="bold" />
+                <span>Filter &amp; Sort</span>
+              </h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setIsMobileFilterModalOpen(false)}
+                aria-label="Close"
+                title="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="mobile-filter-modal-body">
+              <div className="mobile-filter-section">
+                <div className="mobile-filter-section-header">
+                  <ArrowsDownUp size={15} weight="bold" />
+                  <span>Sort By</span>
+                </div>
+                <div className="mobile-sort-grid" role="listbox" aria-label="Sort directories">
+                  {SORT_OPTIONS.map((option) => {
+                    const isSelected = option.value === sortBy;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`mobile-sort-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => setSortBy(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        {isSelected && <Check size={14} weight="bold" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mobile-filter-section">
+                <div className="mobile-filter-section-header">
+                  <Funnel size={15} weight="bold" />
+                  <span>Domain Rating</span>
+                </div>
+                {platformFilter !== "all" && platformFilter !== "web" && (
+                  <p className="mobile-filter-hint">
+                    Domain Rating applies to Web Directories only.
+                  </p>
+                )}
+                <div className="mobile-dr-list" role="listbox" aria-label="Filter by Domain Rating">
+                  {DR_FILTER_OPTIONS.map((option) => {
+                    const isSelected = option.value === drFilter;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`mobile-dr-option ${isSelected ? "selected" : ""}`}
+                        onClick={() => setDrFilter(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        <span className="toolbar-option-meta">
+                          <span className="toolbar-option-count">{drCounts[option.value]}</span>
+                          {isSelected && (
+                            <span className="toolbar-option-check">
+                              <Check size={14} weight="bold" />
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="mobile-filter-footer">
+              <button
+                type="button"
+                className="mobile-filter-reset-btn"
+                onClick={handleResetFilters}
+                disabled={!hasActiveFilters}
+              >
+                <ArrowCounterClockwise size={15} weight="bold" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                className="mobile-filter-apply-btn"
+                onClick={() => setIsMobileFilterModalOpen(false)}
+              >
+                <span>Show {filteredData.length} {filteredData.length === 1 ? "Directory" : "Directories"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Submit Directory Popup Modal */}
       {isSubmitModalOpen && (
