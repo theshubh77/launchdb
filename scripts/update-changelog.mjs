@@ -1,0 +1,649 @@
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, "..");
+const CHANGELOG_PATH = path.join(ROOT_DIR, "public", "changelog.json");
+
+const DEFAULT_API_URL = "https://models.github.ai/inference/chat/completions";
+const DEFAULT_MODEL = "openai/gpt-4o-mini";
+const VALID_CATEGORIES = new Set(["feature", "improvement", "fix"]);
+
+const IGNORED_FILES = new Set([
+  "public/changelog.json",
+  "public/launchdb-fallback.json",
+  "README.md",
+  "DESIGN.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "LICENSE",
+  ".gitignore",
+]);
+
+function runGit(args) {
+  return execFileSync("git", args, {
+    cwd: ROOT_DIR,
+    encoding: "utf8",
+    maxBuffer: 10 * 1024 * 1024,
+  }).trim();
+}
+
+function commitExists(sha) {
+  if (!sha) return false;
+  try {
+    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+      cwd: ROOT_DIR,
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getChangedFiles(sha) {
+  const output = runGit([
+    "diff-tree",
+    "--root",
+    "--no-commit-id",
+    "--name-only",
+    "-r",
+    sha,
+  ]);
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function getCommitStat(sha) {
+  return runGit(["show", "--stat", "--format=", sha])
+    .split(/\r?\n/)
+    .slice(0, 12)
+    .join("\n");
+}
+
+function getPrCommitShas(mergeSha) {
+  try {
+    const out = runGit(["log", `${mergeSha}^1..${mergeSha}^2`, "--format=%h"]);
+    return out
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function isAutomatedOrNoisyCommit(commit, changedFiles = []) {
+  const authorLower = (commit.author || "").toLowerCase();
+  const subjectLower = (commit.subject || "").toLowerCase();
+
+  if (
+    authorLower.includes("github-actions[bot]") ||
+    authorLower.includes("dependabot[bot]") ||
+    subjectLower.includes("[skip ci]") ||
+    /^chore:\s*(update directory count|update fallback|update changelog)/i.test(
+      commit.subject || ""
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    changedFiles.length > 0 &&
+    changedFiles.every(
+      (file) =>
+        IGNORED_FILES.has(file) || file.startsWith(".github/workflows/")
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function collectNewCommits(lastProcessedCommit) {
+  let range = "HEAD";
+  if (commitExists(lastProcessedCommit)) {
+    range = `${lastProcessedCommit}..HEAD`;
+  } else if (commitExists("HEAD~10")) {
+    range = "HEAD~10..HEAD";
+  }
+
+  const rawLog = runGit([
+    "log",
+    range,
+    "--reverse",
+    "--format=%H%x1f%h%x1f%ad%x1f%an%x1f%s%x1f%b%x1e",
+    "--date=short",
+  ]);
+
+  if (!rawLog) {
+    return { prMap: new Map(), commits: [] };
+  }
+
+  const records = rawLog
+    .split("\x1e")
+    .map((r) => r.trim())
+    .filter(Boolean);
+
+  const prMap = new Map();
+  const commits = [];
+
+  for (const record of records) {
+    const [fullSha, shortSha, date, author, subject, body = ""] =
+      record.split("\x1f");
+
+    const prMatch = subject?.match(/^Merge pull request #(\d+)\b/i);
+    if (prMatch) {
+      const prNumber = Number(prMatch[1]);
+      prMap.set(prNumber, new Set(getPrCommitShas(fullSha)));
+      continue;
+    }
+
+    const commit = {
+      fullSha,
+      shortSha,
+      date,
+      author: author || "",
+      subject: subject || "",
+      body: body.trim(),
+    };
+
+    const changedFiles = getChangedFiles(fullSha);
+    if (!isAutomatedOrNoisyCommit(commit, changedFiles)) {
+      const squashPrMatch = subject?.match(/\(#(\d+)\)\s*$/);
+      if (squashPrMatch) {
+        const prNum = Number(squashPrMatch[1]);
+        if (!prMap.has(prNum)) {
+          prMap.set(prNum, new Set());
+        }
+        prMap.get(prNum).add(shortSha);
+      }
+
+      commits.push({
+        ...commit,
+        stat: getCommitStat(fullSha),
+      });
+    }
+  }
+
+  return { prMap, commits };
+}
+
+function extractBalancedJsonObject(candidate) {
+  const start = candidate.indexOf("{");
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        return candidate.slice(start, i + 1);
+      }
+    }
+  }
+
+  return null;
+}
+
+export function extractJsonObject(text) {
+  const trimmed = String(text || "").trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const balanced = extractBalancedJsonObject(candidate);
+    if (balanced) {
+      try {
+        return JSON.parse(balanced);
+      } catch {
+        // Fall through to outermost brace scan / descriptive error
+      }
+    }
+
+    const firstBrace = candidate.indexOf("{");
+    const lastBrace = candidate.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+      } catch {
+        // Fall through to descriptive error
+      }
+    }
+    throw new Error("Could not extract valid JSON object from AI output.");
+  }
+}
+
+function normalizeCategories(rawEntry) {
+  const list = [];
+
+  if (Array.isArray(rawEntry.categories)) {
+    for (const item of rawEntry.categories) {
+      const normalized = String(item || "").trim().toLowerCase();
+      if (VALID_CATEGORIES.has(normalized)) {
+        list.push(normalized);
+      }
+    }
+  }
+
+  if (list.length === 0) {
+    const fallbackCat = String(rawEntry.category || "").trim().toLowerCase();
+    if (VALID_CATEGORIES.has(fallbackCat)) {
+      list.push(fallbackCat);
+    }
+  }
+
+  return list.length > 0 ? Array.from(new Set(list)) : ["improvement"];
+}
+
+function resolvePrNumber(rawEntry, entryCommits, prMap) {
+  if (prMap.size === 0) {
+    return undefined;
+  }
+
+  const explicitPr = Number(rawEntry.prNumber);
+  if (Number.isInteger(explicitPr) && explicitPr > 0 && prMap.has(explicitPr)) {
+    const mappedShas = prMap.get(explicitPr);
+    if (mappedShas && entryCommits.some((sha) => mappedShas.has(sha))) {
+      return explicitPr;
+    }
+  }
+
+  // Infer PR only when entry commits overlap an exact PR in this batch
+  const matchingPrs = [];
+  for (const [prNum, shaSet] of prMap.entries()) {
+    if (entryCommits.some((sha) => shaSet.has(sha))) {
+      matchingPrs.push(prNum);
+    }
+  }
+
+  return matchingPrs.length === 1 ? matchingPrs[0] : undefined;
+}
+
+function isValidIsoDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return (
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+export function sanitizeEntries(
+  rawEntries,
+  sourceCommits,
+  prMap = new Map(),
+  existingIds = new Set()
+) {
+  if (!Array.isArray(rawEntries)) {
+    throw new Error("AI response did not return an entries array.");
+  }
+
+  const validShaSet = new Set(sourceCommits.map((c) => c.shortSha));
+  const fallbackShas = sourceCommits.map((c) => c.shortSha);
+  const shaDateMap = new Map(sourceCommits.map((c) => [c.shortSha, c.date]));
+  const fallbackDate =
+    sourceCommits[sourceCommits.length - 1]?.date ||
+    new Date().toISOString().slice(0, 10);
+
+  const sanitized = [];
+
+  for (const rawEntry of rawEntries) {
+    if (!rawEntry || typeof rawEntry !== "object") continue;
+
+    const title = String(rawEntry.title || "").trim();
+    const summary = String(rawEntry.summary || "").trim();
+    if (!title || !summary) continue;
+
+    const rawCommits = Array.isArray(rawEntry.commits)
+      ? rawEntry.commits.map((sha) => String(sha).trim()).filter(Boolean)
+      : [];
+    const verifiedCommits =
+      validShaSet.size > 0
+        ? rawCommits.filter((sha) => validShaSet.has(sha))
+        : rawCommits;
+    const commits = verifiedCommits.length > 0 ? verifiedCommits : fallbackShas;
+
+    const inferredDate = shaDateMap.get(commits[commits.length - 1]);
+    const rawDate = String(rawEntry.date || "");
+    const date = isValidIsoDate(rawDate)
+      ? rawDate
+      : inferredDate || fallbackDate;
+
+    const categories = normalizeCategories(rawEntry);
+
+    const highlights = Array.isArray(rawEntry.highlights)
+      ? rawEntry.highlights
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .slice(0, 6)
+      : [];
+
+    const baseSlug = String(rawEntry.id || `${date}-${title}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64);
+
+    let uniqueId = baseSlug || `${date}-update`;
+    let suffix = 2;
+    while (existingIds.has(uniqueId)) {
+      uniqueId = `${baseSlug}-${suffix++}`;
+    }
+    existingIds.add(uniqueId);
+
+    const normalizedEntry = {
+      id: uniqueId,
+      date,
+      title,
+      summary,
+      categories,
+      highlights: highlights.length > 0 ? highlights : [summary],
+      commits,
+    };
+
+    const resolvedPr = resolvePrNumber(rawEntry, commits, prMap);
+    if (resolvedPr !== undefined) {
+      normalizedEntry.prNumber = resolvedPr;
+    }
+
+    sanitized.push(normalizedEntry);
+  }
+
+  if (sanitized.length === 0) {
+    throw new Error("No valid changelog entries could be parsed from AI output.");
+  }
+
+  // Ensure newest entries always sit first
+  return sanitized.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function mergeChangelogEntries(newEntries, existingEntries) {
+  return [...newEntries, ...existingEntries].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
+}
+
+export async function fetchWithRetry(
+  url,
+  options,
+  maxRetries = 1,
+  fetchImpl = globalThis.fetch,
+  retryDelayMs = 3000
+) {
+  let attempt = 0;
+  while (true) {
+    const response = await fetchImpl(url, options);
+    if (
+      attempt < maxRetries &&
+      (response.status === 429 || response.status >= 500)
+    ) {
+      attempt++;
+      if (retryDelayMs > 0) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, retryDelayMs * attempt)
+        );
+      }
+      continue;
+    }
+    return response;
+  }
+}
+
+export function buildBoundedCommitText(commits, maxChars = 12000) {
+  const blocks = [];
+  let usedChars = 0;
+  const separator = "\n\n---\n\n";
+
+  // Walk newest-to-oldest so large batches keep the latest commits intact
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const c = commits[i];
+    const bodyText = c.body ? `\nBody: ${c.body.slice(0, 400)}` : "";
+    const block = `Commit ${c.shortSha} (${c.date}): ${c.subject}${bodyText}\nFiles:\n${c.stat || "(no diff stat)"}`;
+    const addedLen = block.length + (blocks.length > 0 ? separator.length : 0);
+
+    if (usedChars + addedLen > maxChars) {
+      if (blocks.length === 0) {
+        blocks.unshift(block.slice(0, maxChars));
+      }
+      break;
+    }
+
+    blocks.unshift(block);
+    usedChars += addedLen;
+  }
+
+  return blocks.join(separator);
+}
+
+export async function generateAiEntries(commits, prMap, options = {}) {
+  const apiKey =
+    options.apiKey ??
+    (process.env.CHANGELOG_AI_KEY || process.env.GITHUB_TOKEN);
+  if (!apiKey) {
+    throw new Error(
+      "Missing CHANGELOG_AI_KEY or GITHUB_TOKEN environment variable."
+    );
+  }
+
+  const apiUrl =
+    options.apiUrl ?? (process.env.CHANGELOG_API_URL || DEFAULT_API_URL);
+  const model = options.model ?? (process.env.CHANGELOG_MODEL || DEFAULT_MODEL);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const retryDelayMs = options.retryDelayMs ?? 3000;
+  const maxRetries = options.maxRetries ?? 1;
+
+  const commitText = buildBoundedCommitText(commits, 12000);
+
+  const prContextLines = [];
+  for (const [prNum, shas] of prMap.entries()) {
+    prContextLines.push(`PR #${prNum}: commits [${[...shas].join(", ")}]`);
+  }
+
+  const systemPrompt = [
+    "You write clear, user-friendly product changelog entries for LaunchDB (a SaaS launchpad and directory explorer).",
+    "Given git commits (potentially spanning multiple days or mixed update types), group commits by date and cohesive milestone into up to 4 entries (split distinct release days or unrelated initiatives cleanly), ordered newest-first.",
+    'Valid category strings are ONLY "feature", "improvement", and "fix" (never invent other category names, and omit singular "category").',
+    'If one milestone combines features, improvements, and/or fixes, include all applicable values in "categories" (e.g. ["feature", "fix"]).',
+    "Translate developer jargon and file edits into plain English focused on what users experience.",
+    "Avoid internal file paths, variable names, and em-dashes.",
+    'If all commits in the batch are strictly internal refactors, linting, tests, or repo maintenance with zero user-visible impact, return { "entries": [] }.',
+    "Return ONLY valid JSON matching this exact schema:",
+    '{ "entries": [ { "id": "YYYY-MM-DD-short-slug", "date": "YYYY-MM-DD", "title": "Short Title", "summary": "1-2 sentence plain-English summary.", "categories": ["feature", "fix"], "highlights": ["Bullet 1", "Bullet 2"], "commits": ["abc1234"], "prNumber": 16 } ] }',
+    "Copy short commit SHAs verbatim from the prompt and never invent SHAs. Include prNumber ONLY when matching a PR listed in the prompt for those commits; otherwise omit prNumber.",
+  ].join("\n");
+
+  const userPrompt = [
+    prContextLines.length > 0
+      ? `Associated merged PRs:\n${prContextLines.join("\n")}`
+      : "No merged PR numbers detected.",
+    "",
+    "Commits to summarize:",
+    commitText,
+  ].join("\n");
+
+  const useJsonMode = /(?:^openai\/|gpt-)/i.test(model);
+  const makeRequestBody = (withJsonFormat) =>
+    JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.3,
+      max_tokens: 1600,
+      ...(withJsonFormat ? { response_format: { type: "json_object" } } : {}),
+    });
+
+  let response = await fetchWithRetry(
+    apiUrl,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: makeRequestBody(useJsonMode),
+    },
+    maxRetries,
+    fetchImpl,
+    retryDelayMs
+  );
+
+  if (!response.ok) {
+    const errText = await response.text();
+    if (
+      useJsonMode &&
+      response.status === 400 &&
+      /response_format/i.test(errText)
+    ) {
+      response = await fetchWithRetry(
+        apiUrl,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: makeRequestBody(false),
+        },
+        maxRetries,
+        fetchImpl,
+        retryDelayMs
+      );
+      if (!response.ok) {
+        const retryErrText = await response.text();
+        throw new Error(`AI API error (${response.status}): ${retryErrText}`);
+      }
+    } else {
+      throw new Error(`AI API error (${response.status}): ${errText}`);
+    }
+  }
+
+  const payload = await response.json();
+  const content = payload?.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("AI API returned an empty message.");
+  }
+
+  return extractJsonObject(content);
+}
+
+async function main() {
+  const isDryRun = process.argv.includes("--dry-run");
+  const fromFlagIndex = process.argv.indexOf("--from");
+  const fromOverride =
+    fromFlagIndex !== -1 ? process.argv[fromFlagIndex + 1] : null;
+  const changelog = JSON.parse(fs.readFileSync(CHANGELOG_PATH, "utf8"));
+  const headSha = runGit(["rev-parse", "HEAD"]);
+  const baseCommit = fromOverride || changelog.lastProcessedCommit;
+
+  if (!fromOverride && headSha === baseCommit) {
+    console.log("HEAD matches lastProcessedCommit. Nothing to update.");
+    return;
+  }
+
+  const { prMap, commits } = collectNewCommits(baseCommit);
+
+  if (commits.length === 0) {
+    console.log("No new user-facing commits found. Skipping changelog update.");
+    return;
+  }
+
+  console.log(`Found ${commits.length} commit(s) to summarize:`);
+  for (const c of commits) {
+    console.log(`- ${c.shortSha} (${c.date}): ${c.subject}`);
+  }
+  if (prMap.size > 0) {
+    console.log("Detected PRs:", [...prMap.keys()].join(", "));
+  }
+
+  if (isDryRun) {
+    console.log("Dry run complete; skipping AI call and file write.");
+    return;
+  }
+
+  const existingIds = new Set(changelog.entries.map((entry) => entry.id));
+  const aiResult = await generateAiEntries(commits, prMap);
+  const rawEntries = Array.isArray(aiResult) ? aiResult : aiResult?.entries;
+
+  if (Array.isArray(rawEntries) && rawEntries.length === 0) {
+    const advanced = {
+      lastProcessedCommit: headSha,
+      updatedAt: new Date().toISOString(),
+      entries: changelog.entries,
+    };
+    fs.writeFileSync(
+      CHANGELOG_PATH,
+      JSON.stringify(advanced, null, 2) + "\n",
+      "utf8"
+    );
+    console.log(
+      `AI found no user-facing changes; advanced lastProcessedCommit to ${headSha}.`
+    );
+    return;
+  }
+
+  const newEntries = sanitizeEntries(
+    rawEntries,
+    commits,
+    prMap,
+    existingIds
+  );
+
+  const updated = {
+    lastProcessedCommit: headSha,
+    updatedAt: new Date().toISOString(),
+    entries: mergeChangelogEntries(newEntries, changelog.entries),
+  };
+
+  fs.writeFileSync(
+    CHANGELOG_PATH,
+    JSON.stringify(updated, null, 2) + "\n",
+    "utf8"
+  );
+  console.log(
+    `Added ${newEntries.length} changelog entry(ies) and updated lastProcessedCommit to ${headSha}.`
+  );
+}
+
+const isMainModule =
+  process.argv[1] &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+
+if (isMainModule) {
+  main().catch((error) => {
+    console.error("Failed to update changelog:", error);
+    process.exit(1);
+  });
+}

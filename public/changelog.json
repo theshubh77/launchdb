@@ -1,0 +1,190 @@
+{
+  "lastProcessedCommit": "057cfc348f27af1e38304fe34dafe0aea831e725",
+  "updatedAt": "2026-11-30T13:30:00.000Z",
+  "entries": [
+    {
+      "id": "2026-11-30-search-filter-sorting",
+      "date": "2026-11-30",
+      "title": "Domain Rating Filtering, Sorting & Search Upgrade",
+      "summary": "Added powerful filtering and sorting controls across desktop and mobile, a live swipe-up search placeholder, instant search reset, and mobile spacing fixes.",
+      "categories": [
+        "feature",
+        "fix"
+      ],
+      "highlights": [
+        "Filter directories by Domain Rating tiers (All DR, DR 70+, DR 50+, DR 30+, DR < 30) with live result counts.",
+        "Sort listings by Curated order, Highest DR, Lowest DR, Alphabetical (A-Z / Z-A), or Newest Added.",
+        "Sync active search, platform, DR, and sort choices in the URL for easy sharing and bookmarking.",
+        "Added a mobile Filter chip next to the search button that opens a dedicated Filter & Sort popup modal.",
+        "Added a swipe-up animated placeholder on the All tab, a SquaresFour icon on All, a desktop search clear (X) button, and aligned mobile search toggle spacing."
+      ],
+      "commits": [
+        "6fa3760",
+        "e7c9762",
+        "ab63650",
+        "b62839f",
+        "fab3d91",
+        "057cfc3"
+      ],
+      "prNumber": 15
+    },
+    {
+      "id": "2026-09-14-footer-badges-marquee",
+      "date": "2026-09-14",
+      "title": "Infinite Featured Badges Marquee & SaaSCity Listing",
+      "summary": "Introduced a smooth scrolling showcase for LaunchDB community awards and partner badges in the footer.",
+      "categories": [
+        "feature",
+        "improvement"
+      ],
+      "highlights": [
+        "Added an infinite horizontal marquee for featured badges (Peerlist, Product Hunt, Nick Launches, and SaaSCity) with dark and light theme variants.",
+        "Added pause-on-hover/focus and reduced-motion accessibility support."
+      ],
+      "commits": [
+        "0ba41af",
+        "0b42d75",
+        "8634240"
+      ],
+      "prNumber": 13
+    },
+    {
+      "id": "2026-07-16-domain-rating-pills",
+      "date": "2026-07-16",
+      "title": "Ahrefs Domain Rating (DR) Badges on Directory Cards",
+      "summary": "Every web directory card now displays its Domain Rating so founders can quickly prioritize high-authority backlink opportunities.",
+      "categories": [
+        "feature"
+      ],
+      "highlights": [
+        "Displayed Domain Rating (DR) pills directly alongside Web Directory platform badges.",
+        "Added native tooltips explaining DR provenance and documented DR tokens in DESIGN.md."
+      ],
+      "commits": [
+        "b54cdb9",
+        "6c0e94e",
+        "7f8a524"
+      ],
+      "prNumber": 12
+    },
+    {
+      "id": "2026-06-25-partner-spotlight-and-tracking",
+      "date": "2026-06-25",
+      "title": "Launch Partner Spotlight & Outbound Attribution",
+      "summary": "Added a Launch Partner discovery spotlight, Peerlist award badge, and clean outbound referral parameters on submission links.",
+      "categories": [
+        "feature"
+      ],
+      "highlights": [
+        "Added a dismissible Launch Partner popup and bottom-left discovery strip with cookie persistence.",
+        "Appended clean utm_source and via=launchdb tracking parameters to directory submission links.",
+        "Showcased the Peerlist Project of the Week spotlight badge in the footer."
+      ],
+      "commits": [
+        "048f1ae",
+        "40ed8b6",
+        "139fd75",
+        "dddc59f",
+        "e1b48cc"
+      ],
+      "prNumber": 10
+    },
+    {
+      "id": "2026-06-12-ai-description-daily-sync-seo",
+      "date": "2026-06-12",
+      "title": "AI Description Helper, Daily Directory Sync & SEO Schema",
+      "summary": "Automated daily directory count syncing with awesome-saas-directories and strengthened search and AI engine discoverability.",
+      "categories": [
+        "feature",
+        "improvement"
+      ],
+      "highlights": [
+        "Added a Generate with AI shortcut inside the Submit Directory description field.",
+        "Automated daily sync via GitHub Actions to keep fallback directory data and live counts up to date.",
+        "Added dynamic JSON-LD structured data (WebSite, WebApplication, FAQPage, ItemList), sitemap, robots.txt, and Open Graph metadata."
+      ],
+      "commits": [
+        "8347e89",
+        "d7b6938",
+        "af194c0",
+        "78707e5",
+        "114fb57"
+      ],
+      "prNumber": 7
+    },
+    {
+      "id": "2026-06-10-report-broken-link-and-mobile-polish",
+      "date": "2026-06-10",
+      "title": "Broken Link Reporting, Theme Auto-Detection & Mobile Fixes",
+      "summary": "Gave visitors a fast way to flag dead links and polished sticky controls, hero scroll transitions, and mobile responsiveness.",
+      "categories": [
+        "feature",
+        "fix"
+      ],
+      "highlights": [
+        "Launched the Report Broken Link form with searchable directory selection, issue reason options, and automated GitHub issue creation.",
+        "Added ?submit and ?report URL deep links, sticky modal headers, and Turnstile loading feedback.",
+        "Added automatic system theme detection, 404 fallback redirect, hero scroll fade/blur, and mobile sticky overflow fixes."
+      ],
+      "commits": [
+        "3fc4832",
+        "73e2173",
+        "4d95856",
+        "14b63d1",
+        "30dce7a",
+        "074680a",
+        "182b65f",
+        "ac4ddda",
+        "e8f5340",
+        "9c236d7"
+      ]
+    },
+    {
+      "id": "2026-06-06-directory-submissions-and-security",
+      "date": "2026-06-06",
+      "title": "In-App Directory Submission Flow & Turnstile Security",
+      "summary": "Enabled anyone to suggest new SaaS directories directly from the web interface without writing Markdown or opening manual PRs.",
+      "categories": [
+        "feature",
+        "fix"
+      ],
+      "highlights": [
+        "Built the Submit Directory modal with auto-platform detection, rotating hint examples, and character counters.",
+        "Added Cloudflare Turnstile verification and Zod schema validation to keep community submissions spam-free.",
+        "Refined pill-shaped search and filter tabs, dynamic card heights, custom favicons, and BorderGlow card highlights."
+      ],
+      "commits": [
+        "2841614",
+        "be71c1a",
+        "3e101d5",
+        "ca615df",
+        "9f45905",
+        "c3bbdd2",
+        "b6717ae"
+      ],
+      "prNumber": 6
+    },
+    {
+      "id": "2026-06-04-initial-launch",
+      "date": "2026-06-04",
+      "title": "LaunchDB Initial Release, Light Mode & Analytics",
+      "summary": "Launched LaunchDB as a fast, accessible web directory powered by awesome-saas-directories with instant search and Dark/Light themes.",
+      "categories": [
+        "feature"
+      ],
+      "highlights": [
+        "Launched live directory browsing synced from awesome-saas-directories with local JSON fallback resilience.",
+        "Added instant keyword search, platform tabs (Web Directory, Reddit, X, Facebook, GitHub), and lazy-loaded card pagination.",
+        "Added Dark and Light theme switching, a sticky glassmorphic navigation bar, and Vercel deployment with analytics."
+      ],
+      "commits": [
+        "09ef8ab",
+        "57b64c6",
+        "0bb085a",
+        "9bad0fe",
+        "9013a41"
+      ],
+      "prNumber": 1
+    }
+  ]
+}

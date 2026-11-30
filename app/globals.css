@@ -2141,6 +2141,7 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-sans);
   font-size: 0.85rem;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   transition: all var(--transition-fast);
 }
@@ -2212,6 +2213,38 @@ h1, h2, h3, h4, h5, h6 {
   animation: bmc-shake 0.85s ease-in-out infinite;
 }
 
+@keyframes changelog-rewind {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-28deg); }
+  65% { transform: rotate(-16deg); }
+}
+
+.nav-changelog-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background-color: transparent;
+  border: none;
+  margin: 0;
+  padding: 0;
+  color: var(--text-primary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--transition-normal);
+}
+
+.nav-changelog-link:hover {
+  background-color: transparent;
+  color: var(--text-primary);
+  transform: translateY(-2px) scale(1.12);
+}
+
+.nav-changelog-link:hover svg {
+  animation: changelog-rewind 1.2s ease-in-out infinite;
+}
+
 @media (max-width: 640px) {
   .container {
     padding: 0 1rem;
@@ -2231,16 +2264,21 @@ h1, h2, h3, h4, h5, h6 {
     height: 32px !important;
     border-radius: 50%;
   }
-  .nav-submit-btn svg {
-    width: 14px !important;
-    height: 14px !important;
+  .nav-browse-btn {
+    display: none !important;
   }
+  .nav-submit-btn svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+  .nav-changelog-link,
   .nav-github-link,
   .theme-toggle-btn,
   .bmc-link {
     width: 32px !important;
     height: 32px !important;
   }
+  .nav-changelog-link svg,
   .nav-github-link svg,
   .theme-toggle-btn svg,
   .bmc-logo,
@@ -3522,6 +3560,350 @@ select.form-input option {
 :root[data-theme="light"] .dr-pill {
   background-color: rgba(37, 99, 235, 0.05);
   border-color: rgba(37, 99, 235, 0.12);
+}
+
+/* Changelog Page & Timeline */
+.changelog-hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.changelog-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.625rem;
+  padding: 0 1.15rem;
+  border-radius: 9999px;
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: all var(--transition-fast);
+}
+
+.changelog-action-btn.primary {
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.changelog-action-btn.primary:hover {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.changelog-main {
+  max-width: 880px;
+  padding-bottom: 5rem;
+  position: relative;
+  z-index: 2;
+}
+
+.changelog-controls-wrapper {
+  margin-bottom: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .changelog-controls-panel {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    justify-content: center !important;
+  }
+}
+
+.changelog-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.changelog-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 0 0.85rem;
+  align-items: stretch;
+  scroll-margin-top: 6.25rem;
+}
+
+.changelog-entry:not(:last-child) {
+  padding-bottom: 1.75rem;
+}
+
+.changelog-rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.25rem 0;
+}
+
+.changelog-entry:not(:last-child) .changelog-rail {
+  padding-bottom: calc(1.25rem + 1.75rem);
+}
+
+.changelog-rail::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  z-index: 1;
+  background-color: var(--border-hover);
+}
+
+.changelog-entry:first-child .changelog-rail::before {
+  top: 1.5rem;
+}
+
+.changelog-entry:last-child .changelog-rail::before {
+  bottom: 1.5rem;
+  background: linear-gradient(to bottom, var(--border-hover), transparent);
+}
+
+.changelog-node-stack {
+  position: sticky;
+  top: 6rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  z-index: 2;
+}
+
+.changelog-node {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-secondary);
+  border: 2px solid var(--accent-primary);
+  color: var(--accent-primary);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-theme="light"] .changelog-node {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.changelog-node.feature {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.changelog-node.improvement {
+  border-color: var(--web-text);
+  color: var(--web-text);
+}
+
+.changelog-node.fix {
+  border-color: var(--reddit-text);
+  color: var(--reddit-text);
+}
+
+.changelog-card {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-lg);
+  padding: 1.5rem;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.changelog-card:hover {
+  border-color: var(--border-hover);
+  transform: translateY(-1px);
+}
+
+.changelog-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.changelog-date {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.changelog-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.changelog-badge.feature {
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.changelog-badge.improvement {
+  background-color: var(--web-bg);
+  color: var(--web-text);
+  border: 1px solid var(--web-border);
+}
+
+.changelog-badge.fix {
+  background-color: var(--reddit-bg);
+  color: var(--reddit-text);
+  border: 1px solid var(--reddit-border);
+}
+
+.changelog-pr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  text-decoration: none;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.changelog-pr-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.changelog-card-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 0.5rem;
+  line-height: 1.3;
+}
+
+.changelog-card-summary {
+  font-size: 0.94rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 1rem;
+}
+
+.changelog-highlights {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.changelog-highlights li {
+  position: relative;
+  padding-left: 1.15rem;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+.changelog-highlights li::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.58em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--accent-primary);
+}
+
+.changelog-commits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.changelog-commit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--border-radius-sm);
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  text-decoration: none;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.changelog-commit-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+@media (min-width: 641px) {
+  .changelog-hero-actions,
+  .changelog-browse-hero-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .changelog-entry {
+    grid-template-columns: 24px 1fr;
+    gap: 0 0.65rem;
+  }
+
+  .changelog-entry:not(:last-child) {
+    padding-bottom: 1.25rem;
+  }
+
+  .changelog-rail {
+    padding: 1.15rem 0;
+  }
+
+  .changelog-entry:not(:last-child) .changelog-rail {
+    padding-bottom: calc(1.15rem + 1.25rem);
+  }
+
+  .changelog-node-stack {
+    top: 5.75rem;
+    gap: 0.35rem;
+  }
+
+  .changelog-node {
+    width: 24px;
+    height: 24px;
+  }
+
+  .changelog-node svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .changelog-card {
+    padding: 1.15rem;
+  }
+
+  .changelog-card-title {
+    font-size: 1.1rem;
+  }
 }
 
 
