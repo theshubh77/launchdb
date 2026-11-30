@@ -42,6 +42,7 @@ import fallbackData from "../public/launchdb-fallback.json";
 import { addUtmToUrl, removeUtmFromUrl } from "./utils/url";
 import {
   type DirectoryItem,
+  type PlatformType,
   type PlatformFilter,
   type DrFilter,
   type SortOption,
@@ -230,11 +231,38 @@ const HINT_NAMES = [
   "There's An AI For That"
 ];
 
+const PLATFORM_SEARCH_LABELS: Record<PlatformType, string> = {
+  web: "web directories",
+  reddit: "subreddits",
+  x: "X (Twitter) communities",
+  facebook: "Facebook groups",
+  github: "GitHub repositories",
+};
+
+const SEARCH_PLACEHOLDER_ITEMS = [
+  PLATFORM_SEARCH_LABELS.web,
+  PLATFORM_SEARCH_LABELS.reddit,
+  PLATFORM_SEARCH_LABELS.x,
+  PLATFORM_SEARCH_LABELS.facebook,
+  PLATFORM_SEARCH_LABELS.github,
+];
+
 export default function Home() {
   const [allData, setAllData] = useState<DirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(false);
   const [search, setSearch] = useState("");
+  const [searchPlaceholderState, setSearchPlaceholderState] = useState<{
+    currentText: string;
+    previousText: string | null;
+    tick: number;
+    allIndex: number;
+  }>({
+    currentText: SEARCH_PLACEHOLDER_ITEMS[0],
+    previousText: null,
+    tick: 0,
+    allIndex: 0,
+  });
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
   const [drFilter, setDrFilter] = useState<DrFilter>("all");
   const [sortBy, setSortBy] = useState<SortOption>("curated");
@@ -522,6 +550,14 @@ export default function Home() {
       const queryPlatform = params.get("platform");
       if (isValidPlatformFilter(queryPlatform)) {
         setPlatformFilter(queryPlatform);
+        if (queryPlatform !== "all") {
+          setSearchPlaceholderState({
+            currentText: PLATFORM_SEARCH_LABELS[queryPlatform],
+            previousText: null,
+            tick: 0,
+            allIndex: 0,
+          });
+        }
       }
 
       const queryDr = params.get("dr");
@@ -576,6 +612,27 @@ export default function Home() {
       window.history.replaceState({}, "", nextRelativeUrl);
     }
   }, [search, platformFilter, drFilter, sortBy]);
+
+  const isSearchEmpty = search.length === 0;
+
+  // Cycle search bar placeholder text with a swipe-up transition on a fixed interval when "All" is selected
+  useEffect(() => {
+    if (!isSearchEmpty || platformFilter !== "all") return;
+
+    const interval = setInterval(() => {
+      setSearchPlaceholderState((prev) => {
+        const nextIndex = (prev.allIndex + 1) % SEARCH_PLACEHOLDER_ITEMS.length;
+        return {
+          previousText: prev.currentText,
+          currentText: SEARCH_PLACEHOLDER_ITEMS[nextIndex],
+          tick: prev.tick + 1,
+          allIndex: nextIndex,
+        };
+      });
+    }, 2500);
+
+    return () => clearInterval(interval);
+  }, [isSearchEmpty, platformFilter]);
 
   // Placeholders hint rotation interval
   useEffect(() => {
@@ -757,15 +814,64 @@ export default function Home() {
     drFilter !== "all" ||
     sortBy !== "curated";
 
+  const transitionPlaceholder = useCallback(
+    (
+      prev: {
+        currentText: string;
+        previousText: string | null;
+        tick: number;
+        allIndex: number;
+      },
+      nextText: string,
+      nextAllIndex: number,
+      shouldAnimate: boolean
+    ) => {
+      if (!shouldAnimate || prev.currentText === nextText) {
+        return {
+          currentText: nextText,
+          previousText: null,
+          tick: prev.tick,
+          allIndex: nextAllIndex,
+        };
+      }
+      return {
+        previousText: prev.currentText,
+        currentText: nextText,
+        tick: prev.tick + 1,
+        allIndex: nextAllIndex,
+      };
+    },
+    []
+  );
+
+  const handleSelectPlatform = useCallback(
+    (platform: PlatformFilter) => {
+      if (platform === platformFilter) return;
+      setPlatformFilter(platform);
+      const nextText =
+        platform === "all"
+          ? SEARCH_PLACEHOLDER_ITEMS[0]
+          : PLATFORM_SEARCH_LABELS[platform];
+
+      setSearchPlaceholderState((prev) =>
+        transitionPlaceholder(prev, nextText, 0, isSearchEmpty)
+      );
+    },
+    [platformFilter, isSearchEmpty, transitionPlaceholder]
+  );
+
   const handleResetFilters = useCallback(() => {
     setSearch("");
     setPlatformFilter("all");
     setDrFilter("all");
     setSortBy("curated");
+    setSearchPlaceholderState((prev) =>
+      transitionPlaceholder(prev, SEARCH_PLACEHOLDER_ITEMS[0], 0, isSearchEmpty)
+    );
     setIsMobileSearchOpen(false);
     setIsDrDropdownOpen(false);
     setIsSortDropdownOpen(false);
-  }, []);
+  }, [isSearchEmpty, transitionPlaceholder]);
 
   // Reset items count when filters/sort change and scroll to top of directory grid if scrolled down
   useEffect(() => {
@@ -1660,11 +1766,44 @@ export default function Home() {
               <MagnifyingGlass size={20} className="search-icon" />
               <input
                 type="text"
-                placeholder="Search directories, communities..."
+                aria-label={
+                  platformFilter === "all"
+                    ? "Search directories, communities"
+                    : `Search ${PLATFORM_SEARCH_LABELS[platformFilter]}`
+                }
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  if (nextValue.length > 0 && searchPlaceholderState.previousText !== null) {
+                    setSearchPlaceholderState((prev) => ({ ...prev, previousText: null }));
+                  }
+                  setSearch(nextValue);
+                }}
                 className="search-input"
               />
+              {!search && (
+                <div className="search-placeholder-overlay" aria-hidden="true">
+                  <span className="search-placeholder-static">Search&nbsp;</span>
+                  <span className="search-placeholder-viewport">
+                    {searchPlaceholderState.previousText !== null && (
+                      <span
+                        key={`exit-${searchPlaceholderState.tick}`}
+                        className="search-placeholder-item exit"
+                      >
+                        {searchPlaceholderState.previousText}
+                      </span>
+                    )}
+                    <span
+                      key={`enter-${searchPlaceholderState.tick}`}
+                      className={`search-placeholder-item ${
+                        searchPlaceholderState.previousText !== null ? "enter" : ""
+                      }`}
+                    >
+                      {searchPlaceholderState.currentText}
+                    </span>
+                  </span>
+                </div>
+              )}
               <button 
                 type="button"
                 className="mobile-search-close" 
@@ -1694,42 +1833,42 @@ export default function Home() {
                 )}
               </button>
               <button
-                onClick={() => setPlatformFilter("all")}
+                onClick={() => handleSelectPlatform("all")}
                 className={`filter-chip ${platformFilter === "all" ? "active" : ""}`}
               >
                 <SquaresFour size={16} />
                 All <span className="filter-count">{stats.all}</span>
               </button>
               <button
-                onClick={() => setPlatformFilter("web")}
+                onClick={() => handleSelectPlatform("web")}
                 className={`filter-chip ${platformFilter === "web" ? "active" : ""}`}
               >
                 <Globe size={16} />
                 Web Directory <span className="filter-count">{stats.web}</span>
               </button>
               <button
-                onClick={() => setPlatformFilter("reddit")}
+                onClick={() => handleSelectPlatform("reddit")}
                 className={`filter-chip ${platformFilter === "reddit" ? "active" : ""}`}
               >
                 <RedditLogo size={16} />
                 Reddit <span className="filter-count">{stats.reddit}</span>
               </button>
               <button
-                onClick={() => setPlatformFilter("x")}
+                onClick={() => handleSelectPlatform("x")}
                 className={`filter-chip ${platformFilter === "x" ? "active" : ""}`}
               >
                 <XLogo size={16} />
                 X (Twitter) <span className="filter-count">{stats.x}</span>
               </button>
               <button
-                onClick={() => setPlatformFilter("facebook")}
+                onClick={() => handleSelectPlatform("facebook")}
                 className={`filter-chip ${platformFilter === "facebook" ? "active" : ""}`}
               >
                 <FacebookLogo size={16} />
                 Facebook <span className="filter-count">{stats.facebook}</span>
               </button>
               <button
-                onClick={() => setPlatformFilter("github")}
+                onClick={() => handleSelectPlatform("github")}
                 className={`filter-chip ${platformFilter === "github" ? "active" : ""}`}
               >
                 <GithubLogo size={16} />

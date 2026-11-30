@@ -568,6 +568,93 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
+.search-placeholder-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 1rem 0 2.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.search-open .search-placeholder-overlay,
+.controls-panel.force-mobile .search-placeholder-overlay {
+  padding-right: 2.75rem;
+}
+
+.search-placeholder-static {
+  flex-shrink: 0;
+  height: 1.5em;
+  line-height: 1.5em;
+}
+
+.search-placeholder-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 1.5em;
+  overflow: hidden;
+}
+
+.search-placeholder-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1.5em;
+  line-height: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-placeholder-item.enter {
+  animation: placeholder-swipe-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.search-placeholder-item.exit {
+  animation: placeholder-swipe-out 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes placeholder-swipe-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+@keyframes placeholder-swipe-out {
+  from {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-placeholder-item.enter,
+  .search-placeholder-item.exit {
+    animation: none;
+  }
+  .search-placeholder-item.exit {
+    display: none;
+  }
+}
+
 /* Unified smooth focused states for mobile and forced-mobile search to prevent double-pill borders */
 .search-open.controls-panel {
   background-color: var(--bg-tertiary);
