@@ -54,11 +54,12 @@ We use Outfit for prominent headlines and Inter for clean, legible body copy, im
 
 ## 3. UI Component Structure
 The application is structured into the following semantic blocks:
-1. **Hero Header**: Displays the `LaunchDB` name, the source-of-truth tag, and a subtitle describing the database purpose.
-2. **Control & Filter Panel**: Integrates search and platform category chips with item counts, paired with the stats toolbar directly below for Domain Rating (DR) filtering (`All DR`, `DR 70+`, `DR 50+`, `DR 30+`, `DR < 30`), sorting (`Curated`, `Highest DR`, `Lowest DR`, `Name A → Z`, `Name Z → A`, `Newest Added`), and filter reset controls.
-3. **Directory Grid**: Multi-column responsive cards grid displaying [DirectoryCard](components/DirectoryCard.tsx) elements.
-4. **FAQ Section**: Simple card questions & answers providing critical context for visitors and scrapers.
-5. **Footer**: Clean footer showing license, credits, and link to the source repository.
+1. **Shared Navigation & Footer**: Sticky header ([SiteNav](components/SiteNav.tsx)) paired with [SiteFooter](components/SiteFooter.tsx) (spotlight badges, author tooltip, social links, disclosure). On `/`, `SiteNav` shows an icon-only Changelog link (hidden on `/changelog`) with rewind hover animation alongside GitHub, theme toggle, Buy Me a Coffee, and `Submit Directory`; on `/changelog`, the desktop CTA switches to `Browse Directories` (hidden on mobile navbar in favor of the mobile hero CTA).
+2. **Hero Header**: Uses shared `.hero-section` and `.hero-desc` spacing (matching across `/` and `/changelog` desktop), `StarBorder` pill tag, title, and scroll-driven blur/fade animation (`useHeroScrollEffect`).
+3. **Control & Filter Panel**: Integrates search and platform category chips with item counts, paired with the stats toolbar directly below for Domain Rating (DR) filtering (`All DR`, `DR 70+`, `DR 50+`, `DR 30+`, `DR < 30`), sorting (`Curated`, `Highest DR`, `Lowest DR`, `Name A → Z`, `Name Z → A`, `Newest Added`), and filter reset controls.
+4. **Directory Grid**: Multi-column responsive cards grid displaying [DirectoryCard](components/DirectoryCard.tsx) elements.
+5. **Changelog Timeline (`/changelog`)**: Filterable vertical release timeline (`All Updates`, `Features`, `Improvements`, `Fixes` synced via `?category=`), neutral `var(--border-hover)` rail fading at the final entry, stacked sticky category icons for multi-type milestones, mobile hero `Browse Directories` action, and automated daily AI commit summaries ([public/changelog.json](public/changelog.json)).
+6. **FAQ Section**: Simple card questions & answers providing critical context for visitors and scrapers.
 
 ---
 
@@ -68,9 +69,11 @@ The application is structured into the following semantic blocks:
 Next.js is configured for static exports (`output: 'export'`), allowing the entire site to be built as a set of flat HTML, CSS, and JS files. This guarantees page load times of under 100ms when served from the Vercel CDN edge.
 
 ### Real-time Fetch & Resilient Fallbacks
-Data is fetched on load from the master branch raw JSON:
+Directory data is fetched on load from the master branch raw JSON:
 `https://raw.githubusercontent.com/theshubh77/awesome-saas-directories/master/launchdb.json`
 If the GitHub CDN is blocked or rate-limited, the system falls back to a locally-served copy at [launchdb-fallback.json](public/launchdb-fallback.json) seamlessly.
+
+Similarly, `/changelog` statically bundles [changelog.json](public/changelog.json) for instant first paint and checks the `main` branch raw file at runtime, updating only when the remote payload is strictly newer than the bundled snapshot (`shouldUseRemoteChangelog`).
 
 ### Lazyloading & Observer-based Render Pagination
 To prevent initial render slowdowns for 120+ DOM elements, the cards grid displays the first 24 cards. An `IntersectionObserver` element at the footer triggers the rendering of 24 additional cards as the user scrolls, making the layout fast and smooth.
@@ -79,7 +82,7 @@ To prevent initial render slowdowns for 120+ DOM elements, the cards grid displa
 
 ## 5. SEO, AIO, AEO, and GEO Optimizations
 
-- **Search Engine Optimization (SEO)**: Traditional tags (title, descriptions, open-graph metadata) are placed in [layout.tsx](app/layout.tsx). High-performance static exports maximize Google Core Web Vitals score.
+- **Search Engine Optimization (SEO)**: Traditional tags (title, descriptions, open-graph metadata) are placed in [layout.tsx](app/layout.tsx) and [app/changelog/layout.tsx](app/changelog/layout.tsx), with both routes registered in [sitemap.ts](app/sitemap.ts). High-performance static exports maximize Google Core Web Vitals score.
 - **Artificial Intelligence Optimization (AIO)**: Semantic HTML tags (`<header>`, `<main>`, `<section>`, `<article>`) and descriptive `aria-` labels ensure AI crawlers (like GPTBot, OAI-SearchBot) can read and index the listings perfectly.
 - **Answer Engine Optimization (AEO)**: A dedicated QA FAQ section answers direct search queries ("What is LaunchDB?", "Why submit SaaS to directories?") that answer engines pull directly for snippets.
-- **Generative Engine Optimization (GEO)**: A JSON-LD schema (type `ItemList`) is dynamically generated and injected into the `<head>`, mapping out every single directory, its name, description, and link in structured code that LLMs can extract easily.
+- **Generative Engine Optimization (GEO)**: Structured JSON-LD schemas (`WebSite`, `WebApplication`, `Person`, `FAQPage`, `ItemList` on `/` and connected `WebPage` + `ItemList` on `/changelog`) map directories, FAQs, and product releases in machine-readable form for LLMs.

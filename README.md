@@ -10,6 +10,7 @@ LaunchDB is an open-source directory platform designed for developers, founders,
 A few months ago, we created the **[awesome-saas-directories](https://github.com/theshubh77/awesome-saas-directories)** repository with the same goal as LaunchDB: helping founders find launch directories. While the project received great feedback and community support, we noticed that browsing a raw markdown list and opening GitHub Pull Requests to suggest new directories was challenging for non-technical users. LaunchDB was born to make this process simple and accessible, offering a clean, beautiful web interface for everyone.
 
 Live Website: **[https://launchdb.vercel.app/](https://launchdb.vercel.app/)**  
+Changelog: **[https://launchdb.vercel.app/changelog](https://launchdb.vercel.app/changelog)**  
 GitHub Codebase: **[https://github.com/theshubh77/launchdb](https://github.com/theshubh77/launchdb)**
 
 ---
