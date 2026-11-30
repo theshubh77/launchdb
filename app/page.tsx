@@ -31,7 +31,8 @@ import {
   ArrowsDownUp,
   Check,
   ArrowCounterClockwise,
-  SlidersHorizontal
+  SlidersHorizontal,
+  SquaresFour
 } from "@phosphor-icons/react";
 import DirectoryCard from "../components/DirectoryCard";
 import StarBorder from "../components/StarBorder";
@@ -1696,6 +1697,7 @@ export default function Home() {
                 onClick={() => setPlatformFilter("all")}
                 className={`filter-chip ${platformFilter === "all" ? "active" : ""}`}
               >
+                <SquaresFour size={16} />
                 All <span className="filter-count">{stats.all}</span>
               </button>
               <button
