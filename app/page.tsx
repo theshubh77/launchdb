@@ -271,6 +271,7 @@ export default function Home() {
   const [isMobileFilterModalOpen, setIsMobileFilterModalOpen] = useState(false);
   const drDropdownRef = useRef<HTMLDivElement>(null);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const hasHydratedQueryRef = useRef(false);
   const [visibleCount, setVisibleCount] = useState(24);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
@@ -1762,9 +1763,10 @@ export default function Home() {
               <MagnifyingGlass size={20} />
             </button>
 
-            <div className="search-box">
+            <div className={`search-box ${search ? "has-search" : ""}`}>
               <MagnifyingGlass size={20} className="search-icon" />
               <input
+                ref={searchInputRef}
                 type="text"
                 aria-label={
                   platformFilter === "all"
@@ -1803,6 +1805,20 @@ export default function Home() {
                     </span>
                   </span>
                 </div>
+              )}
+              {search && (
+                <button
+                  type="button"
+                  className="desktop-search-clear"
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  title="Clear search"
+                >
+                  <X size={18} />
+                </button>
               )}
               <button 
                 type="button"
