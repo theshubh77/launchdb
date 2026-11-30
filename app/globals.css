@@ -395,6 +395,7 @@ h1, h2, h3, h4, h5, h6 {
   .search-box {
     width: 0;
     flex: 0 0 0%;
+    margin-left: -0.5rem;
     opacity: 0;
     pointer-events: none;
     overflow: hidden;
@@ -404,6 +405,7 @@ h1, h2, h3, h4, h5, h6 {
   .search-open .search-box {
     width: 100%;
     flex: 1 1 100%;
+    margin-left: 0;
     opacity: 1;
     pointer-events: auto;
   }
@@ -500,6 +502,7 @@ h1, h2, h3, h4, h5, h6 {
 .controls-panel.force-mobile .search-box {
   width: 0;
   flex: 0 0 0%;
+  margin-left: -0.5rem;
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
@@ -511,6 +514,7 @@ h1, h2, h3, h4, h5, h6 {
 .search-open.controls-panel.force-mobile .search-box {
   width: 100%;
   flex: 1 1 100%;
+  margin-left: 0;
   opacity: 1;
   pointer-events: auto;
 }
