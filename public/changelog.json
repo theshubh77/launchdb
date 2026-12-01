@@ -1,21 +1,21 @@
 {
   "lastProcessedCommit": "bf43f2907b5c89b42d3276242b90fc17f6127271",
-  "updatedAt": "2026-12-01T14:51:18.197Z",
+  "updatedAt": "2026-12-01T14:56:00.000Z",
   "entries": [
     {
       "id": "2026-12-01-changelog-launch",
       "date": "2026-12-01",
-      "title": "Introducing the LaunchDB Changelog!",
-      "summary": "Launched the dedicated /changelog timeline, now powered by automated Gemini AI summaries and multi-PR badge support, with improved reliability ensuring a single, consolidated update per day.",
+      "title": "Product Changelog Timeline & Automated Updates",
+      "summary": "Launched the dedicated changelog page with category filtering, multi-PR badge references, and automated single-card-per-date updates powered by Gemini.",
       "categories": [
         "feature",
         "fix"
       ],
       "highlights": [
-        "Explore a dedicated /changelog timeline featuring category filters, a neutral timeline rail, and stacked sticky icons.",
-        "Enjoy automated daily and push-triggered changelog generation using Google Gemini API, with deterministic fallback for consistent updates.",
-        "View milestones spanning multiple pull requests with new multi-PR badge support, displaying every linked PR.",
-        "Resolved an issue that could lead to duplicate changelog entries on the same date, guaranteeing a single, cohesive update for each day."
+        "Launched the /changelog timeline page with All Updates, Features, Improvements, and Fixes filters, neutral rail styling, and stacked sticky category icons.",
+        "Added responsive navbar updates with an icon-only Changelog link on the directory view and Browse Directories navigation on mobile and desktop.",
+        "Automated daily and push-triggered changelog updates via GitHub Actions and Google Gemini API with deterministic commit fallback.",
+        "Added multi-PR badge support and enforced single-card-per-date merging with automatic highlight, commit, and PR deduplication."
       ],
       "commits": [
         "c2eabd1",

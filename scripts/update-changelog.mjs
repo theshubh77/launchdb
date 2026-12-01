@@ -596,6 +596,44 @@ export function buildBoundedCommitText(commits, maxChars = 12000) {
   return blocks.join(separator);
 }
 
+const PAST_TENSE_VERBS = {
+  add: "Added",
+  align: "Aligned",
+  build: "Built",
+  cache: "Cached",
+  clean: "Cleaned",
+  create: "Created",
+  dedupe: "Deduplicated",
+  deduplicate: "Deduplicated",
+  enable: "Enabled",
+  enforce: "Enforced",
+  extract: "Extracted",
+  fix: "Fixed",
+  group: "Grouped",
+  harden: "Hardened",
+  hide: "Hid",
+  improve: "Improved",
+  introduce: "Introduced",
+  launch: "Launched",
+  merge: "Merged",
+  move: "Moved",
+  prevent: "Prevented",
+  reduce: "Reduced",
+  refactor: "Refactored",
+  refine: "Refined",
+  remove: "Removed",
+  replace: "Replaced",
+  resolve: "Resolved",
+  simplify: "Simplified",
+  support: "Added support for",
+  swap: "Swapped",
+  switch: "Switched",
+  tighten: "Tightened",
+  update: "Updated",
+  upgrade: "Upgraded",
+  use: "Used",
+};
+
 function cleanCommitSubject(subject) {
   const withoutPr = String(subject || "")
     .replace(/\s*\(#\d+\)\s*$/, "")
@@ -606,7 +644,14 @@ function cleanCommitSubject(subject) {
       ""
     )
     .trim();
-  const base = stripped || withoutPr || "Product update";
+  const base = stripped || withoutPr || "Updated product features";
+  const match = base.match(/^([a-z]+)\b(.*)$/i);
+  if (match) {
+    const replacement = PAST_TENSE_VERBS[match[1].toLowerCase()];
+    if (replacement) {
+      return `${replacement}${match[2]}`;
+    }
+  }
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
@@ -823,16 +868,18 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     : [];
 
   const systemPrompt = [
-    "You write clear, user-friendly product changelog entries for LaunchDB (a SaaS launchpad and directory explorer).",
+    "You write concise, factual product changelog entries for LaunchDB (a SaaS launchpad and directory explorer).",
     "Group commits strictly by calendar date into AT MOST ONE unified entry per date (YYYY-MM-DD), ordered newest-first. Never output two entries with the same date.",
     "If existing changelog entries are provided for a date below, write ONE refreshed entry that cohesively merges the earlier same-day highlights with the new commits cleanly without duplicate bullets.",
+    "Write strictly in factual past-tense release-note style (start summaries and bullets with concrete past-tense verbs like Added, Fixed, Updated, Improved, Launched, Removed, Built, Displayed).",
+    'NEVER use marketing hype, exclamation marks, emojis, first-person promos ("We are excited", "Introducing"), or imperative CTA openers ("Explore...", "Enjoy...", "View...", "Try..."). Use clean noun-phrase titles (e.g. "Changelog Timeline & Filtering").',
     'Valid category strings are ONLY "feature", "improvement", and "fix" (never invent other category names, and omit singular "category").',
     'If a day combines features, improvements, and/or fixes, include all applicable values in "categories" (e.g. ["feature", "fix"]).',
     "Translate developer jargon and file edits into plain English focused on what users experience.",
     "Avoid internal file paths, variable names, and em-dashes.",
     'If all commits in the batch are strictly internal refactors, linting, tests, or repo maintenance with zero user-visible impact, return { "entries": [] }.',
     "Return ONLY valid JSON matching this exact schema:",
-    '{ "entries": [ { "id": "YYYY-MM-DD-short-slug", "date": "YYYY-MM-DD", "title": "Short Title", "summary": "1-2 sentence plain-English summary.", "categories": ["feature", "fix"], "highlights": ["Bullet 1", "Bullet 2"], "commits": ["abc1234"], "prNumbers": [16] } ] }',
+    '{ "entries": [ { "id": "YYYY-MM-DD-short-slug", "date": "YYYY-MM-DD", "title": "Changelog Timeline & Category Filters", "summary": "Launched the changelog timeline page with category filtering, automated updates, and multi-PR support.", "categories": ["feature", "fix"], "highlights": ["Added a dedicated changelog page with feature, improvement, and fix filters.", "Fixed mobile header spacing and badge alignment."], "commits": ["abc1234"], "prNumbers": [16] } ] }',
     "Copy short commit SHAs verbatim from the prompt and never invent SHAs. Include prNumbers ONLY for matching PR numbers listed in the prompt for those commits; otherwise omit prNumber/prNumbers.",
   ].join("\n");
 
