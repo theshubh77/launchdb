@@ -32,11 +32,14 @@ import {
 import DirectoryCard from "../components/DirectoryCard";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import GenerateDescriptionModal, {
+  type RejectedLinkEntry,
+} from "../components/GenerateDescriptionModal";
 import StarBorder from "../components/StarBorder";
 import GlareEffect from "../components/GlareEffect";
 import ClickSpark from "../components/ClickSpark";
 import fallbackData from "../public/launchdb-fallback.json";
-import { addUtmToUrl, removeUtmFromUrl } from "./utils/url";
+import { addUtmToUrl, removeUtmFromUrl, validateSubmissionUrl } from "./utils/url";
 import { useTheme } from "./utils/useTheme";
 import { useHeroScrollEffect } from "./utils/useHeroScrollEffect";
 import {
@@ -83,9 +86,6 @@ const getCookie = (name: string): string | null => {
   return null;
 };
 
-// URL regex with negative lookahead to prevent matching www as domain without secondary dot
-const urlRegex = /^https?:\/\/(?:www\.)?(?!www\.)[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)$/i;
-
 const submitDirectorySchema = z.object({
   name: z.string()
     .trim()
@@ -102,18 +102,11 @@ const submitDirectorySchema = z.object({
       const trimmed = val.trim();
       if (trimmed.length === 0) return; // Skip format validation if empty (handled by min(1))
 
-      const lower = trimmed.toLowerCase();
-      if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+      const errorMsg = validateSubmissionUrl(trimmed);
+      if (errorMsg) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "URL must start with http:// or https://"
-        });
-        return;
-      }
-      if (!urlRegex.test(trimmed)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Please enter a valid URL format (e.g. https://example.com)"
+          message: errorMsg
         });
       }
     }),
@@ -131,18 +124,11 @@ const reportBrokenLinkBaseSchema = z.object({
   otherDescription: z.string().trim().max(200, "Description must be 200 characters or less").optional(),
   newSubmitLink: z.string().trim().optional().superRefine((val, ctx) => {
     if (!val) return;
-    const lower = val.toLowerCase();
-    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    const errorMsg = validateSubmissionUrl(val);
+    if (errorMsg) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "URL must start with http:// or https://"
-      });
-      return;
-    }
-    if (!urlRegex.test(val)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Please enter a valid URL format (e.g. https://example.com)"
+        message: errorMsg
       });
     }
   }),
@@ -335,6 +321,8 @@ export default function Home() {
 
   // Submit Directory Modal State
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [rejectedAiLinks, setRejectedAiLinks] = useState<Record<string, RejectedLinkEntry>>({});
   
   // Form type: submit directory vs report broken link
   const [formType, setFormType] = useState<"submit" | "report">("submit");
@@ -813,6 +801,8 @@ export default function Home() {
   // Switch between Submit Directory and Report Broken Link forms
   const handleSwitchFormType = (type: "submit" | "report") => {
     setFormType(type);
+    setIsAiModalOpen(false);
+    setRejectedAiLinks({});
     setFormErrors({});
     setSubmitStatus({ success: null, message: "" });
     setIsDropdownOpen(false);
@@ -945,6 +935,8 @@ export default function Home() {
 
   // Handle modal close
   const handleCloseModal = () => {
+    setIsAiModalOpen(false);
+    setRejectedAiLinks({});
     setIsSubmitModalOpen(false);
     setFormType("submit");
     setIsDropdownOpen(false);
@@ -2256,16 +2248,15 @@ export default function Home() {
                         rows={3}
                         required
                       />
-                      <a
-                        href="https://chatgpt.com/g/g-6a29a058bee48191992f916ff68cb066-launchdb-description-generator"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => setIsAiModalOpen(true)}
                         className="description-ai-btn"
                         title="Generate with AI"
                         aria-label="Generate with AI"
                       >
                         <Sparkle size={16} weight="fill" />
-                      </a>
+                      </button>
                     </div>
                     {formErrors.description && <span className="error-message">{formErrors.description}</span>}
                   </div>
@@ -2578,6 +2569,31 @@ export default function Home() {
           )}
           </div>
         </div>
+      )}
+
+      {isSubmitModalOpen && isAiModalOpen && (
+        <GenerateDescriptionModal
+          initialLink={newDirLink}
+          linkPlaceholder={`e.g. ${hintData[currentHintIndex]?.link || "https://example.com"}`}
+          isPlaceholderFaded={isPlaceholderFaded}
+          theme={theme}
+          rejectedLinks={rejectedAiLinks}
+          onRecordRejection={(blockKey, entry) =>
+            setRejectedAiLinks((prev) => ({ ...prev, [blockKey]: entry }))
+          }
+          onClose={() => setIsAiModalOpen(false)}
+          onApplyGenerated={({ description, link, platform }) => {
+            setNewDirDesc(description);
+            setNewDirLink(link);
+            setNewDirPlatform(platform);
+            setFormErrors((prev) => ({
+              ...prev,
+              description: undefined,
+              link: undefined,
+            }));
+            setIsAiModalOpen(false);
+          }}
+        />
       )}
 
       {/* Promo Popup Card */}

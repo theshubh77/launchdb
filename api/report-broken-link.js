@@ -1,6 +1,5 @@
 const { z } = require('zod');
-
-const urlRegex = /^https?:\/\/(?:www\.)?(?!www\.)[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)$/i;
+const { validateSubmissionUrl } = require('./_lib/directoryHelpers');
 
 const reportBrokenLinkSchema = z.object({
   directoryName: z.string().trim().min(1, "Please select a directory"),
@@ -10,18 +9,11 @@ const reportBrokenLinkSchema = z.object({
   otherDescription: z.string().trim().max(200, "Description must be 200 characters or less").optional(),
   newSubmitLink: z.string().trim().optional().superRefine((val, ctx) => {
     if (!val) return;
-    const lower = val.toLowerCase();
-    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    const errorMsg = validateSubmissionUrl(val);
+    if (errorMsg) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "URL must start with http:// or https://"
-      });
-      return;
-    }
-    if (!urlRegex.test(val)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Please enter a valid URL format (e.g. https://example.com)"
+        message: errorMsg
       });
     }
   }),
