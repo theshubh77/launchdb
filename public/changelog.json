@@ -1,38 +1,25 @@
 {
   "lastProcessedCommit": "c8d857cd5babd1580548fd68e62996d85c3d4633",
-  "updatedAt": "2026-12-01T14:20:42.503Z",
+  "updatedAt": "2026-12-01T14:25:00.000Z",
   "entries": [
-    {
-      "id": "2026-12-01-changelog-display-enhancement",
-      "date": "2026-12-01",
-      "title": "Changelog Display Enhancement",
-      "summary": "Our changelog now more accurately reflects development efforts by correctly displaying entries linked to multiple pull requests.",
-      "categories": [
-        "fix"
-      ],
-      "highlights": [
-        "Improved changelog entries to show all relevant pull request numbers."
-      ],
-      "commits": [
-        "c8d857c"
-      ]
-    },
     {
       "id": "2026-12-01-changelog-launch",
       "date": "2026-12-01",
       "title": "Introducing the LaunchDB Changelog!",
-      "summary": "We're excited to launch our new changelog, providing a clear timeline of all the latest features, improvements, and fixes in LaunchDB. This update also includes behind-the-scenes enhancements to ensure our changelog stays fresh and accurate.",
+      "summary": "Launched the dedicated /changelog timeline powered by automated Gemini AI summaries, multi-PR badge support, and reliable push and cron triggers.",
       "categories": [
         "feature",
         "fix"
       ],
       "highlights": [
-        "Explore a dedicated Changelog page to easily track all new updates and releases.",
-        "Improved the automation pipeline for generating changelog entries, ensuring more reliable and efficient updates."
+        "Explore a dedicated /changelog timeline with category filters, neutral timeline rail, and stacked sticky icons.",
+        "Automated daily and push-triggered changelog generation using Google Gemini API with deterministic fallback.",
+        "Added multi-PR badge support so milestones spanning multiple pull requests display every linked PR."
       ],
       "commits": [
         "c2eabd1",
-        "c8d7f4f"
+        "c8d7f4f",
+        "c8d857c"
       ],
       "prNumbers": [
         16,

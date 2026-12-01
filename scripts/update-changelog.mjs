@@ -310,6 +310,27 @@ function resolvePrNumbers(rawEntry, entryCommits, prMap) {
   return Array.from(matched).sort((a, b) => a - b);
 }
 
+function dedupeHighlights(items, max = 6) {
+  if (!Array.isArray(items)) return [];
+  const seen = new Set();
+  const result = [];
+
+  for (const raw of items) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const key = text
+      .toLowerCase()
+      .replace(/[.!?]+$/, "")
+      .replace(/\s+/g, " ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(text);
+    if (result.length >= max) break;
+  }
+
+  return result;
+}
+
 function isValidIsoDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -356,7 +377,9 @@ export function sanitizeEntries(
       validShaSet.size > 0
         ? rawCommits.filter((sha) => validShaSet.has(sha))
         : rawCommits;
-    const commits = verifiedCommits.length > 0 ? verifiedCommits : fallbackShas;
+    const commits = Array.from(
+      new Set(verifiedCommits.length > 0 ? verifiedCommits : fallbackShas)
+    );
 
     const inferredDate = shaDateMap.get(commits[commits.length - 1]);
     const rawDate = String(rawEntry.date || "");
@@ -366,12 +389,7 @@ export function sanitizeEntries(
 
     const categories = normalizeCategories(rawEntry);
 
-    const highlights = Array.isArray(rawEntry.highlights)
-      ? rawEntry.highlights
-        .map((item) => String(item).trim())
-        .filter(Boolean)
-        .slice(0, 6)
-      : [];
+    const highlights = dedupeHighlights(rawEntry.highlights, 6);
 
     const baseSlug = String(rawEntry.id || `${date}-${title}`)
       .toLowerCase()
@@ -410,12 +428,118 @@ export function sanitizeEntries(
     throw new Error("No valid changelog entries could be parsed from AI output.");
   }
 
-  // Ensure newest entries always sit first
-  return sanitized.sort((a, b) => b.date.localeCompare(a.date));
+  // Strictly enforce at most one changelog card per calendar date, newest-first
+  return mergeChangelogEntries(sanitized, [], { preferIncomingCopy: false });
 }
 
-export function mergeChangelogEntries(newEntries, existingEntries) {
-  return [...newEntries, ...existingEntries].sort((a, b) =>
+function extractPrsFromEntry(entry) {
+  const prs = new Set();
+  if (Array.isArray(entry.prNumbers)) {
+    for (const n of entry.prNumbers) {
+      if (Number.isInteger(n) && n > 0) prs.add(n);
+    }
+  }
+  if (Number.isInteger(entry.prNumber) && entry.prNumber > 0) {
+    prs.add(entry.prNumber);
+  }
+  return prs;
+}
+
+function combineSameDateEntries(existing, incoming, preferIncomingCopy = false) {
+  const mergedPrs = Array.from(
+    new Set([...extractPrsFromEntry(existing), ...extractPrsFromEntry(incoming)])
+  ).sort((a, b) => a - b);
+
+  const existingCats = Array.isArray(existing.categories)
+    ? existing.categories
+    : existing.category
+      ? [existing.category]
+      : [];
+  const incomingCats = Array.isArray(incoming.categories)
+    ? incoming.categories
+    : incoming.category
+      ? [incoming.category]
+      : [];
+  const mergedCategories = Array.from(new Set([...existingCats, ...incomingCats]));
+
+  const mergedCommits = Array.from(
+    new Set([...(existing.commits || []), ...(incoming.commits || [])])
+  );
+
+  const existingHighlights = Array.isArray(existing.highlights)
+    ? existing.highlights
+    : [];
+  const incomingHighlights = Array.isArray(incoming.highlights)
+    ? incoming.highlights
+    : [];
+  const mergedHighlights =
+    preferIncomingCopy &&
+    incomingHighlights.length > 0 &&
+    incomingHighlights.length >= existingHighlights.length
+      ? dedupeHighlights(incomingHighlights, 6)
+      : dedupeHighlights([...incomingHighlights, ...existingHighlights], 6);
+
+  const combined = {
+    id: existing.id || incoming.id,
+    date: existing.date,
+    title:
+      preferIncomingCopy && incoming.title
+        ? incoming.title
+        : existing.title || incoming.title,
+    summary:
+      preferIncomingCopy && incoming.summary
+        ? incoming.summary
+        : existing.summary || incoming.summary,
+    categories:
+      mergedCategories.length > 0 ? mergedCategories : ["improvement"],
+    highlights: mergedHighlights,
+    commits: mergedCommits,
+  };
+
+  if (mergedPrs.length === 1) {
+    combined.prNumber = mergedPrs[0];
+  } else if (mergedPrs.length > 1) {
+    combined.prNumbers = mergedPrs;
+  }
+
+  return combined;
+}
+
+export function mergeChangelogEntries(
+  newEntries,
+  existingEntries,
+  options = {}
+) {
+  const preferIncomingCopy = options.preferIncomingCopy === true;
+  const byDate = new Map();
+
+  for (const entry of existingEntries) {
+    if (!byDate.has(entry.date)) {
+      byDate.set(entry.date, entry);
+    } else {
+      byDate.set(
+        entry.date,
+        combineSameDateEntries(byDate.get(entry.date), entry, false)
+      );
+    }
+  }
+
+  for (const incoming of newEntries) {
+    if (!byDate.has(incoming.date)) {
+      byDate.set(incoming.date, incoming);
+    } else {
+      byDate.set(
+        incoming.date,
+        combineSameDateEntries(
+          byDate.get(incoming.date),
+          incoming,
+          preferIncomingCopy
+        )
+      );
+    }
+  }
+
+  return Array.from(byDate.values()).sort((a, b) =>
     b.date.localeCompare(a.date)
   );
 }
@@ -518,21 +642,23 @@ export function generateFallbackEntries(
     return [];
   }
 
-  // Group commits by release date and PR number (direct commits on the same day share one group)
+  // Group strictly 1 entry per calendar date (combines multiple same-day PRs/commits into one card)
   const groups = new Map();
   for (const commit of commits) {
     const prNumber = findCommitPrNumber(commit.shortSha, prMap);
-    const groupKey = prNumber
-      ? `${commit.date}::pr-${prNumber}`
-      : `${commit.date}::direct`;
+    const groupKey = commit.date;
     if (!groups.has(groupKey)) {
       groups.set(groupKey, {
         date: commit.date,
-        prNumber,
+        prNumbers: new Set(),
         items: [],
       });
     }
-    groups.get(groupKey).items.push(commit);
+    const group = groups.get(groupKey);
+    if (prNumber !== undefined) {
+      group.prNumbers.add(prNumber);
+    }
+    group.items.push(commit);
   }
 
   const rawEntries = [];
@@ -551,11 +677,12 @@ export function generateFallbackEntries(
     }
 
     const uniqueCats = Array.from(new Set(categories));
+    const sortedPrs = Array.from(group.prNumbers).sort((a, b) => a - b);
     const leadHighlight = highlights[0].replace(/\.+$/, "");
     const title =
       highlights.length === 1
         ? leadHighlight.slice(0, 72)
-        : group.prNumber
+        : sortedPrs.length > 0
           ? leadHighlight.slice(0, 64)
           : `Product Updates (${group.date})`;
 
@@ -574,7 +701,11 @@ export function generateFallbackEntries(
       categories: uniqueCats,
       highlights: highlights.slice(0, 6),
       commits: commitShas,
-      ...(group.prNumber ? { prNumber: group.prNumber } : {}),
+      ...(sortedPrs.length === 1
+        ? { prNumber: sortedPrs[0] }
+        : sortedPrs.length > 1
+          ? { prNumbers: sortedPrs }
+          : {}),
     });
   }
 
@@ -686,11 +817,17 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     prContextLines.push(`PR #${prNum}: commits [${[...shas].join(", ")}]`);
   }
 
+  const commitDates = new Set(commits.map((c) => c.date));
+  const sameDayExisting = Array.isArray(options.existingEntries)
+    ? options.existingEntries.filter((entry) => commitDates.has(entry.date))
+    : [];
+
   const systemPrompt = [
     "You write clear, user-friendly product changelog entries for LaunchDB (a SaaS launchpad and directory explorer).",
-    "Given git commits (potentially spanning multiple days or mixed update types), group commits by date and cohesive milestone into up to 4 entries (split distinct release days or unrelated initiatives cleanly), ordered newest-first.",
+    "Group commits strictly by calendar date into AT MOST ONE unified entry per date (YYYY-MM-DD), ordered newest-first. Never output two entries with the same date.",
+    "If existing changelog entries are provided for a date below, write ONE refreshed entry that cohesively merges the earlier same-day highlights with the new commits cleanly without duplicate bullets.",
     'Valid category strings are ONLY "feature", "improvement", and "fix" (never invent other category names, and omit singular "category").',
-    'If one milestone combines features, improvements, and/or fixes, include all applicable values in "categories" (e.g. ["feature", "fix"]).',
+    'If a day combines features, improvements, and/or fixes, include all applicable values in "categories" (e.g. ["feature", "fix"]).',
     "Translate developer jargon and file edits into plain English focused on what users experience.",
     "Avoid internal file paths, variable names, and em-dashes.",
     'If all commits in the batch are strictly internal refactors, linting, tests, or repo maintenance with zero user-visible impact, return { "entries": [] }.',
@@ -703,6 +840,21 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     prContextLines.length > 0
       ? `Associated merged PRs:\n${prContextLines.join("\n")}`
       : "No merged PR numbers detected.",
+    ...(sameDayExisting.length > 0
+      ? [
+          "",
+          "Existing same-day entries to merge into (preserve cohesive earlier highlights alongside new changes):",
+          JSON.stringify(
+            sameDayExisting.map((e) => ({
+              date: e.date,
+              title: e.title,
+              summary: e.summary,
+              categories: e.categories,
+              highlights: e.highlights,
+            }))
+          ),
+        ]
+      : []),
     "",
     "Commits to summarize:",
     commitText,
@@ -826,6 +978,7 @@ async function main() {
 
   const existingIds = new Set(changelog.entries.map((entry) => entry.id));
   let newEntries;
+  let usedAiWithSameDayContext = false;
 
   if (!aiConfig) {
     console.log(
@@ -834,7 +987,10 @@ async function main() {
     newEntries = generateFallbackEntries(commits, prMap, existingIds);
   } else {
     try {
-      const aiResult = await generateAiEntries(commits, prMap, aiConfig);
+      const aiResult = await generateAiEntries(commits, prMap, {
+        ...aiConfig,
+        existingEntries: changelog.entries,
+      });
       const rawEntries = Array.isArray(aiResult) ? aiResult : aiResult?.entries;
 
       if (Array.isArray(rawEntries) && rawEntries.length === 0) {
@@ -860,6 +1016,7 @@ async function main() {
         prMap,
         existingIds
       );
+      usedAiWithSameDayContext = true;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       const isAuthFailure = /AI API error \((401|403)\)/.test(msg);
@@ -877,7 +1034,9 @@ async function main() {
   const updated = {
     lastProcessedCommit: headSha,
     updatedAt: new Date().toISOString(),
-    entries: mergeChangelogEntries(newEntries, changelog.entries),
+    entries: mergeChangelogEntries(newEntries, changelog.entries, {
+      preferIncomingCopy: usedAiWithSameDayContext,
+    }),
   };
 
   fs.writeFileSync(
@@ -886,7 +1045,7 @@ async function main() {
     "utf8"
   );
   console.log(
-    `Added ${newEntries.length} changelog entry(ies) and updated lastProcessedCommit to ${headSha}.`
+    `Processed ${newEntries.length} date update(s) and updated lastProcessedCommit to ${headSha}.`
   );
 }
 
