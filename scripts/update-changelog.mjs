@@ -8,8 +8,21 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, "..");
 const CHANGELOG_PATH = path.join(ROOT_DIR, "public", "changelog.json");
 
-const DEFAULT_API_URL = "https://models.github.ai/inference/chat/completions";
-const DEFAULT_MODEL = "openai/gpt-4o-mini";
+const PROVIDER_DEFAULTS = {
+  gemini: {
+    apiUrl:
+      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    model: "gemini-2.5-flash",
+  },
+  groq: {
+    apiUrl: "https://api.groq.com/openai/v1/chat/completions",
+    model: "llama-3.3-70b-versatile",
+  },
+  openai: {
+    apiUrl: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini",
+  },
+};
 const VALID_CATEGORIES = new Set(["feature", "improvement", "fix"]);
 
 const IGNORED_FILES = new Set([
@@ -446,19 +459,209 @@ export function buildBoundedCommitText(commits, maxChars = 12000) {
   return blocks.join(separator);
 }
 
+function cleanCommitSubject(subject) {
+  const withoutPr = String(subject || "")
+    .replace(/\s*\(#\d+\)\s*$/, "")
+    .trim();
+  const stripped = withoutPr
+    .replace(
+      /^(?:feat|fix|perf|refactor|style|ui|docs|chore|build|ci|test|improve)(?:\([^)]*\))?!?:\s*/i,
+      ""
+    )
+    .trim();
+  const base = stripped || withoutPr || "Product update";
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+function classifyCommitCategory(subject) {
+  const lower = String(subject || "").toLowerCase();
+  if (/^feat(?:\([^)]*\))?!?:/.test(lower)) return "feature";
+  if (/^fix(?:\([^)]*\))?!?:/.test(lower)) return "fix";
+  if (/^(?:perf|refactor|style|ui|improve|docs)(?:\([^)]*\))?!?:/.test(lower)) {
+    return "improvement";
+  }
+  if (/\b(?:fix|bug|error|crash|prevent|resolve|broken|align)\b/.test(lower)) {
+    return "fix";
+  }
+  if (/\b(?:add|introduce|launch|support|new|create)\b/.test(lower)) {
+    return "feature";
+  }
+  return "improvement";
+}
+
+function findCommitPrNumber(shortSha, prMap) {
+  for (const [prNum, shaSet] of prMap.entries()) {
+    if (shaSet.has(shortSha)) return prNum;
+  }
+  return undefined;
+}
+
+export function generateFallbackEntries(
+  commits,
+  prMap = new Map(),
+  existingIds = new Set()
+) {
+  if (!Array.isArray(commits) || commits.length === 0) {
+    return [];
+  }
+
+  // Group commits by release date and PR number (direct commits on the same day share one group)
+  const groups = new Map();
+  for (const commit of commits) {
+    const prNumber = findCommitPrNumber(commit.shortSha, prMap);
+    const groupKey = prNumber
+      ? `${commit.date}::pr-${prNumber}`
+      : `${commit.date}::direct`;
+    if (!groups.has(groupKey)) {
+      groups.set(groupKey, {
+        date: commit.date,
+        prNumber,
+        items: [],
+      });
+    }
+    groups.get(groupKey).items.push(commit);
+  }
+
+  const rawEntries = [];
+  for (const group of groups.values()) {
+    const categories = [];
+    const highlights = [];
+    const commitShas = [];
+
+    for (const c of group.items) {
+      categories.push(classifyCommitCategory(c.subject));
+      const clean = cleanCommitSubject(c.subject);
+      if (clean && !highlights.includes(clean)) {
+        highlights.push(clean);
+      }
+      commitShas.push(c.shortSha);
+    }
+
+    const uniqueCats = Array.from(new Set(categories));
+    const leadHighlight = highlights[0].replace(/\.+$/, "");
+    const title =
+      highlights.length === 1
+        ? leadHighlight.slice(0, 72)
+        : group.prNumber
+          ? leadHighlight.slice(0, 64)
+          : `Product Updates (${group.date})`;
+
+    const summary =
+      highlights.length === 1
+        ? `${leadHighlight}.`
+        : highlights.length === 2
+          ? `${leadHighlight} and ${highlights[1].charAt(0).toLowerCase()}${highlights[1].slice(1).replace(/\.+$/, "")}.`
+          : `${leadHighlight}, plus ${highlights.length - 1} additional updates.`;
+
+    rawEntries.push({
+      id: `${group.date}-${title}`,
+      date: group.date,
+      title,
+      summary,
+      categories: uniqueCats,
+      highlights: highlights.slice(0, 6),
+      commits: commitShas,
+      ...(group.prNumber ? { prNumber: group.prNumber } : {}),
+    });
+  }
+
+  return sanitizeEntries(rawEntries, commits, prMap, existingIds);
+}
+
+export function resolveAiConfig(options = {}) {
+  if (options.apiKey !== undefined) {
+    const key = String(options.apiKey || "").trim();
+    if (!key) return null;
+    const model =
+      options.model ??
+      (process.env.CHANGELOG_MODEL || PROVIDER_DEFAULTS.gemini.model);
+    const inferredProvider = /^gemini-/i.test(model)
+      ? "gemini"
+      : /^(?:llama|mixtral|qwen|deepseek)/i.test(model)
+        ? "groq"
+        : "openai";
+    return {
+      provider: inferredProvider,
+      apiKey: key,
+      apiUrl:
+        options.apiUrl ??
+        (process.env.CHANGELOG_API_URL ||
+          PROVIDER_DEFAULTS[inferredProvider].apiUrl),
+      model,
+    };
+  }
+
+  const customKey = process.env.CHANGELOG_AI_KEY?.trim();
+  if (customKey) {
+    const model =
+      options.model ??
+      (process.env.CHANGELOG_MODEL || PROVIDER_DEFAULTS.openai.model);
+    const inferredProvider = /^gemini-/i.test(model) ? "gemini" : "openai";
+    return {
+      provider: inferredProvider,
+      apiKey: customKey,
+      apiUrl:
+        options.apiUrl ??
+        (process.env.CHANGELOG_API_URL ||
+          PROVIDER_DEFAULTS[inferredProvider].apiUrl),
+      model,
+    };
+  }
+
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey) {
+    return {
+      provider: "gemini",
+      apiKey: geminiKey,
+      apiUrl:
+        options.apiUrl ??
+        (process.env.CHANGELOG_API_URL || PROVIDER_DEFAULTS.gemini.apiUrl),
+      model:
+        options.model ??
+        (process.env.CHANGELOG_MODEL || PROVIDER_DEFAULTS.gemini.model),
+    };
+  }
+
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    return {
+      provider: "groq",
+      apiKey: groqKey,
+      apiUrl:
+        options.apiUrl ??
+        (process.env.CHANGELOG_API_URL || PROVIDER_DEFAULTS.groq.apiUrl),
+      model:
+        options.model ??
+        (process.env.CHANGELOG_MODEL || PROVIDER_DEFAULTS.groq.model),
+    };
+  }
+
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (openaiKey) {
+    return {
+      provider: "openai",
+      apiKey: openaiKey,
+      apiUrl:
+        options.apiUrl ??
+        (process.env.CHANGELOG_API_URL || PROVIDER_DEFAULTS.openai.apiUrl),
+      model:
+        options.model ??
+        (process.env.CHANGELOG_MODEL || PROVIDER_DEFAULTS.openai.model),
+    };
+  }
+
+  return null;
+}
+
 export async function generateAiEntries(commits, prMap, options = {}) {
-  const apiKey =
-    options.apiKey ??
-    (process.env.CHANGELOG_AI_KEY || process.env.GITHUB_TOKEN);
-  if (!apiKey) {
+  const resolved = resolveAiConfig(options);
+  if (!resolved) {
     throw new Error(
-      "Missing CHANGELOG_AI_KEY or GITHUB_TOKEN environment variable."
+      "Missing AI API key (set GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or CHANGELOG_AI_KEY)."
     );
   }
 
-  const apiUrl =
-    options.apiUrl ?? (process.env.CHANGELOG_API_URL || DEFAULT_API_URL);
-  const model = options.model ?? (process.env.CHANGELOG_MODEL || DEFAULT_MODEL);
+  const { apiKey, apiUrl, model } = resolved;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const retryDelayMs = options.retryDelayMs ?? 3000;
   const maxRetries = options.maxRetries ?? 1;
@@ -492,7 +695,7 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     commitText,
   ].join("\n");
 
-  const useJsonMode = /(?:^openai\/|gpt-)/i.test(model);
+  const useJsonMode = /(?:^gemini-|^openai\/|gpt-)/i.test(model);
   const makeRequestBody = (withJsonFormat) =>
     JSON.stringify({
       model,
@@ -501,7 +704,7 @@ export async function generateAiEntries(commits, prMap, options = {}) {
         { role: "user", content: userPrompt },
       ],
       temperature: 0.3,
-      max_tokens: 1600,
+      max_tokens: 4096,
       ...(withJsonFormat ? { response_format: { type: "json_object" } } : {}),
     });
 
@@ -550,7 +753,16 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     }
   }
 
-  const payload = await response.json();
+  const rawResponseText = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(rawResponseText);
+  } catch {
+    throw new Error(
+      `AI API returned non-JSON response (${response.status}): ${rawResponseText.slice(0, 160)}`
+    );
+  }
+
   const content = payload?.choices?.[0]?.message?.content;
   if (!content) {
     throw new Error("AI API returned an empty message.");
@@ -588,38 +800,66 @@ async function main() {
     console.log("Detected PRs:", [...prMap.keys()].join(", "));
   }
 
+  const aiConfig = resolveAiConfig();
+
   if (isDryRun) {
-    console.log("Dry run complete; skipping AI call and file write.");
+    console.log(
+      aiConfig
+        ? `Dry run complete (${aiConfig.provider}: ${aiConfig.model}); skipping AI call and file write.`
+        : "Dry run complete (no AI key configured; would use deterministic fallback)."
+    );
     return;
   }
 
   const existingIds = new Set(changelog.entries.map((entry) => entry.id));
-  const aiResult = await generateAiEntries(commits, prMap);
-  const rawEntries = Array.isArray(aiResult) ? aiResult : aiResult?.entries;
+  let newEntries;
 
-  if (Array.isArray(rawEntries) && rawEntries.length === 0) {
-    const advanced = {
-      lastProcessedCommit: headSha,
-      updatedAt: new Date().toISOString(),
-      entries: changelog.entries,
-    };
-    fs.writeFileSync(
-      CHANGELOG_PATH,
-      JSON.stringify(advanced, null, 2) + "\n",
-      "utf8"
-    );
+  if (!aiConfig) {
     console.log(
-      `AI found no user-facing changes; advanced lastProcessedCommit to ${headSha}.`
+      "No AI API key configured; generating changelog entries from commit & PR metadata."
     );
-    return;
-  }
+    newEntries = generateFallbackEntries(commits, prMap, existingIds);
+  } else {
+    try {
+      const aiResult = await generateAiEntries(commits, prMap, aiConfig);
+      const rawEntries = Array.isArray(aiResult) ? aiResult : aiResult?.entries;
 
-  const newEntries = sanitizeEntries(
-    rawEntries,
-    commits,
-    prMap,
-    existingIds
-  );
+      if (Array.isArray(rawEntries) && rawEntries.length === 0) {
+        const advanced = {
+          lastProcessedCommit: headSha,
+          updatedAt: new Date().toISOString(),
+          entries: changelog.entries,
+        };
+        fs.writeFileSync(
+          CHANGELOG_PATH,
+          JSON.stringify(advanced, null, 2) + "\n",
+          "utf8"
+        );
+        console.log(
+          `AI found no user-facing changes; advanced lastProcessedCommit to ${headSha}.`
+        );
+        return;
+      }
+
+      newEntries = sanitizeEntries(
+        rawEntries,
+        commits,
+        prMap,
+        existingIds
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      const isAuthFailure = /AI API error \((401|403)\)/.test(msg);
+      if (process.env.CHANGELOG_ALLOW_FALLBACK === "true" && !isAuthFailure) {
+        console.warn(
+          `AI generation failed (${msg}); falling back to deterministic commit summary.`
+        );
+        newEntries = generateFallbackEntries(commits, prMap, existingIds);
+      } else {
+        throw error;
+      }
+    }
+  }
 
   const updated = {
     lastProcessedCommit: headSha,

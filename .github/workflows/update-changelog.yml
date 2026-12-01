@@ -2,7 +2,20 @@ name: Update AI Changelog
 
 on:
   schedule:
-    - cron: '30 0 * * *' # Run daily at 00:30 UTC (batches the day's commits cleanly)
+    - cron: '17 2 * * *' # Off-peak daily run (02:17 UTC / 07:47 IST) avoids midnight queue drops
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'public/changelog.json'
+      - 'public/launchdb-fallback.json'
+      - 'README.md'
+      - 'DESIGN.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/workflows/**'
   workflow_dispatch: # Allow instant manual trigger from the GitHub Actions tab
 
 concurrency:
@@ -14,10 +27,10 @@ env:
 
 jobs:
   update-changelog:
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[skip ci]') && github.actor != 'github-actions[bot]' && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      models: read
 
     steps:
       - name: Checkout Repository
@@ -30,9 +43,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Generate AI Changelog Entries
+      - name: Generate Changelog Entries
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CHANGELOG_AI_KEY: ${{ secrets.CHANGELOG_AI_KEY }}
+          CHANGELOG_API_URL: ${{ secrets.CHANGELOG_API_URL }}
+          CHANGELOG_MODEL: ${{ secrets.CHANGELOG_MODEL }}
+          CHANGELOG_ALLOW_FALLBACK: "true"
         run: node scripts/update-changelog.mjs
 
       - name: Commit and Push Changelog
@@ -42,7 +61,7 @@ jobs:
           git add public/changelog.json
 
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update changelog from recent commits"
+            git commit -m "chore: update changelog from recent commits [skip ci]"
             git pull --rebase origin main
             git push
             echo "Changelog updated and pushed."

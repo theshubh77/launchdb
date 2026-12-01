@@ -9,7 +9,7 @@ Welcome, AI Coding Agent! This document acts as your reference guide for underst
 ```
 launchdb/
 ├── .github/workflows/
-│   ├── update-changelog.yml # Daily AI changelog generator (00:30 UTC cron + workflow_dispatch)
+│   ├── update-changelog.yml # Changelog generator (main code push, 02:17 UTC cron, workflow_dispatch)
 │   └── update-counts.yml    # Daily directory counts & fallback JSON sync
 ├── api/                     # Serverless API endpoints (report-broken-link.js, submit-directory.js)
 ├── app/
@@ -59,9 +59,10 @@ launchdb/
   - On `/changelog`, `SiteNav` hides the Changelog icon, switches the desktop navbar CTA to `Browse Directories` (hidden on mobile `<= 640px`), and moves `Browse Directories` into the hero CTA row on mobile (`<= 640px`).
 - **Changelog Taxonomy** ([changelog.ts](app/utils/changelog.ts)): Entries use `categories: ChangelogCategory[]` (`"feature" | "improvement" | "fix"`) rather than a single category string so same-day mixed milestones render stacked sticky timeline icons (`changelog-node-stack`) alongside a neutral `var(--border-hover)` timeline rail line.
 - **Automated Changelog Pipeline** ([update-changelog.mjs](scripts/update-changelog.mjs) & [update-changelog.yml](.github/workflows/update-changelog.yml)):
-  - Runs daily (`cron: '30 0 * * *'`) or on manual `workflow_dispatch` using `GITHUB_TOKEN` (`models: read`) and GitHub Models (`openai/gpt-4o-mini` by default).
+  - Runs automatically on code/PR pushes to `main` (ignoring docs/workflow/data-sync files and bot commits), on an off-peak daily schedule (`cron: '17 2 * * *'` / `02:17 UTC` / `07:47 IST`), and manually via `workflow_dispatch`.
+  - Uses free Google Gemini API (`GEMINI_API_KEY` secret -> `gemini-2.5-flash` via Google's OpenAI-compatible endpoint; also supports `GROQ_API_KEY`, `OPENAI_API_KEY`, or custom `CHANGELOG_AI_KEY`) and falls back automatically to deterministic commit/PR summarization when no AI key is configured or when a transient AI failure occurs (`CHANGELOG_ALLOW_FALLBACK=true`).
   - Filters out automated commits (`github-actions[bot]`, `dependabot[bot]`, `[skip ci]`, `chore: update ...`) and non-product files (`README.md`, `DESIGN.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, `.gitignore`, `.github/workflows/*`, `public/changelog.json`, `public/launchdb-fallback.json`).
-  - Validates AI JSON against real commit SHAs, PR numbers, valid ISO calendar dates, and newest-first order. Supports `--dry-run` and `--from <sha>` locally.
+  - Validates AI JSON against real commit SHAs, PR numbers, valid ISO calendar dates, non-JSON responses, and newest-first order. Supports `--dry-run` and `--from <sha>` locally.
 
 ### Styling Guidelines (Vanilla CSS)
 - **Do NOT install Tailwind CSS** or write Tailwind class names unless explicitly requested. All styling must reside inside [globals.css](app/globals.css).
