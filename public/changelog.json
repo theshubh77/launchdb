@@ -1,25 +1,27 @@
 {
-  "lastProcessedCommit": "c8d857cd5babd1580548fd68e62996d85c3d4633",
-  "updatedAt": "2026-12-01T14:25:00.000Z",
+  "lastProcessedCommit": "bf43f2907b5c89b42d3276242b90fc17f6127271",
+  "updatedAt": "2026-12-01T14:51:18.197Z",
   "entries": [
     {
       "id": "2026-12-01-changelog-launch",
       "date": "2026-12-01",
       "title": "Introducing the LaunchDB Changelog!",
-      "summary": "Launched the dedicated /changelog timeline powered by automated Gemini AI summaries, multi-PR badge support, and reliable push and cron triggers.",
+      "summary": "Launched the dedicated /changelog timeline, now powered by automated Gemini AI summaries and multi-PR badge support, with improved reliability ensuring a single, consolidated update per day.",
       "categories": [
         "feature",
         "fix"
       ],
       "highlights": [
-        "Explore a dedicated /changelog timeline with category filters, neutral timeline rail, and stacked sticky icons.",
-        "Automated daily and push-triggered changelog generation using Google Gemini API with deterministic fallback.",
-        "Added multi-PR badge support so milestones spanning multiple pull requests display every linked PR."
+        "Explore a dedicated /changelog timeline featuring category filters, a neutral timeline rail, and stacked sticky icons.",
+        "Enjoy automated daily and push-triggered changelog generation using Google Gemini API, with deterministic fallback for consistent updates.",
+        "View milestones spanning multiple pull requests with new multi-PR badge support, displaying every linked PR.",
+        "Resolved an issue that could lead to duplicate changelog entries on the same date, guaranteeing a single, cohesive update for each day."
       ],
       "commits": [
         "c2eabd1",
         "c8d7f4f",
-        "c8d857c"
+        "c8d857c",
+        "bf43f29"
       ],
       "prNumbers": [
         16,
