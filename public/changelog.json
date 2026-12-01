@@ -1,7 +1,25 @@
 {
-  "lastProcessedCommit": "057cfc348f27af1e38304fe34dafe0aea831e725",
-  "updatedAt": "2026-11-30T13:30:00.000Z",
+  "lastProcessedCommit": "534ff25c1c6eb0beaa27d49f4245235b8e3bbb38",
+  "updatedAt": "2026-12-01T14:06:30.490Z",
   "entries": [
+    {
+      "id": "2026-12-01-changelog-launch",
+      "date": "2026-12-01",
+      "title": "Introducing the LaunchDB Changelog!",
+      "summary": "We're excited to launch our new changelog, providing a clear timeline of all the latest features, improvements, and fixes in LaunchDB. This update also includes behind-the-scenes enhancements to ensure our changelog stays fresh and accurate.",
+      "categories": [
+        "feature",
+        "fix"
+      ],
+      "highlights": [
+        "Explore a dedicated Changelog page to easily track all new updates and releases.",
+        "Improved the automation pipeline for generating changelog entries, ensuring more reliable and efficient updates."
+      ],
+      "commits": [
+        "c2eabd1",
+        "c8d7f4f"
+      ]
+    },
     {
       "id": "2026-11-30-search-filter-sorting",
       "date": "2026-11-30",
