@@ -1,7 +1,22 @@
 {
-  "lastProcessedCommit": "534ff25c1c6eb0beaa27d49f4245235b8e3bbb38",
-  "updatedAt": "2026-12-01T14:06:30.490Z",
+  "lastProcessedCommit": "c8d857cd5babd1580548fd68e62996d85c3d4633",
+  "updatedAt": "2026-12-01T14:20:42.503Z",
   "entries": [
+    {
+      "id": "2026-12-01-changelog-display-enhancement",
+      "date": "2026-12-01",
+      "title": "Changelog Display Enhancement",
+      "summary": "Our changelog now more accurately reflects development efforts by correctly displaying entries linked to multiple pull requests.",
+      "categories": [
+        "fix"
+      ],
+      "highlights": [
+        "Improved changelog entries to show all relevant pull request numbers."
+      ],
+      "commits": [
+        "c8d857c"
+      ]
+    },
     {
       "id": "2026-12-01-changelog-launch",
       "date": "2026-12-01",
