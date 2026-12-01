@@ -275,28 +275,39 @@ function normalizeCategories(rawEntry) {
   return list.length > 0 ? Array.from(new Set(list)) : ["improvement"];
 }
 
-function resolvePrNumber(rawEntry, entryCommits, prMap) {
+function resolvePrNumbers(rawEntry, entryCommits, prMap) {
   if (prMap.size === 0) {
-    return undefined;
+    return [];
   }
 
-  const explicitPr = Number(rawEntry.prNumber);
-  if (Number.isInteger(explicitPr) && explicitPr > 0 && prMap.has(explicitPr)) {
-    const mappedShas = prMap.get(explicitPr);
-    if (mappedShas && entryCommits.some((sha) => mappedShas.has(sha))) {
-      return explicitPr;
+  const matched = new Set();
+
+  const rawList = [];
+  if (Array.isArray(rawEntry.prNumbers)) {
+    rawList.push(...rawEntry.prNumbers);
+  }
+  if (rawEntry.prNumber !== undefined) {
+    rawList.push(rawEntry.prNumber);
+  }
+
+  for (const candidate of rawList) {
+    const prNum = Number(candidate);
+    if (Number.isInteger(prNum) && prNum > 0 && prMap.has(prNum)) {
+      const mappedShas = prMap.get(prNum);
+      if (mappedShas && entryCommits.some((sha) => mappedShas.has(sha))) {
+        matched.add(prNum);
+      }
     }
   }
 
-  // Infer PR only when entry commits overlap an exact PR in this batch
-  const matchingPrs = [];
+  // Always infer every PR in this batch whose commits overlap this entry
   for (const [prNum, shaSet] of prMap.entries()) {
     if (entryCommits.some((sha) => shaSet.has(sha))) {
-      matchingPrs.push(prNum);
+      matched.add(prNum);
     }
   }
 
-  return matchingPrs.length === 1 ? matchingPrs[0] : undefined;
+  return Array.from(matched).sort((a, b) => a - b);
 }
 
 function isValidIsoDate(value) {
@@ -385,9 +396,11 @@ export function sanitizeEntries(
       commits,
     };
 
-    const resolvedPr = resolvePrNumber(rawEntry, commits, prMap);
-    if (resolvedPr !== undefined) {
-      normalizedEntry.prNumber = resolvedPr;
+    const resolvedPrs = resolvePrNumbers(rawEntry, commits, prMap);
+    if (resolvedPrs.length === 1) {
+      normalizedEntry.prNumber = resolvedPrs[0];
+    } else if (resolvedPrs.length > 1) {
+      normalizedEntry.prNumbers = resolvedPrs;
     }
 
     sanitized.push(normalizedEntry);
@@ -682,8 +695,8 @@ export async function generateAiEntries(commits, prMap, options = {}) {
     "Avoid internal file paths, variable names, and em-dashes.",
     'If all commits in the batch are strictly internal refactors, linting, tests, or repo maintenance with zero user-visible impact, return { "entries": [] }.',
     "Return ONLY valid JSON matching this exact schema:",
-    '{ "entries": [ { "id": "YYYY-MM-DD-short-slug", "date": "YYYY-MM-DD", "title": "Short Title", "summary": "1-2 sentence plain-English summary.", "categories": ["feature", "fix"], "highlights": ["Bullet 1", "Bullet 2"], "commits": ["abc1234"], "prNumber": 16 } ] }',
-    "Copy short commit SHAs verbatim from the prompt and never invent SHAs. Include prNumber ONLY when matching a PR listed in the prompt for those commits; otherwise omit prNumber.",
+    '{ "entries": [ { "id": "YYYY-MM-DD-short-slug", "date": "YYYY-MM-DD", "title": "Short Title", "summary": "1-2 sentence plain-English summary.", "categories": ["feature", "fix"], "highlights": ["Bullet 1", "Bullet 2"], "commits": ["abc1234"], "prNumbers": [16] } ] }',
+    "Copy short commit SHAs verbatim from the prompt and never invent SHAs. Include prNumbers ONLY for matching PR numbers listed in the prompt for those commits; otherwise omit prNumber/prNumbers.",
   ].join("\n");
 
   const userPrompt = [

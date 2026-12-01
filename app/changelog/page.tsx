@@ -35,6 +35,7 @@ import {
   formatChangelogDate,
   getCategoryCounts,
   getEntryCategories,
+  getEntryPrNumbers,
   isValidChangelogCategory,
   shouldUseRemoteChangelog,
 } from "../utils/changelog";
@@ -296,6 +297,7 @@ export default function ChangelogPage() {
             >
               {filteredEntries.map((entry) => {
                 const entryCategories = getEntryCategories(entry);
+                const entryPrNumbers = getEntryPrNumbers(entry);
 
                 return (
                   <article
@@ -334,17 +336,18 @@ export default function ChangelogPage() {
                             <span>{CHANGELOG_CATEGORY_META[cat].label}</span>
                           </span>
                         ))}
-                        {entry.prNumber && (
+                        {entryPrNumbers.map((prNum) => (
                           <a
-                            href={`https://github.com/theshubh77/launchdb/pull/${entry.prNumber}`}
+                            key={prNum}
+                            href={`https://github.com/theshubh77/launchdb/pull/${prNum}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="changelog-pr-pill"
                           >
                             <GitPullRequest size={13} weight="bold" />
-                            <span>PR #{entry.prNumber}</span>
+                            <span>PR #{prNum}</span>
                           </a>
-                        )}
+                        ))}
                       </div>
 
                       <h2 className="changelog-card-title">{entry.title}</h2>

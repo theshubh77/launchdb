@@ -10,6 +10,7 @@ export interface ChangelogEntry {
   highlights: string[];
   commits: string[];
   prNumber?: number;
+  prNumbers?: number[];
 }
 
 export interface ChangelogData {
@@ -61,6 +62,28 @@ export function getEntryCategories(entry: ChangelogEntry): ChangelogCategory[] {
   }
 
   return ["improvement"];
+}
+
+/**
+ * Normalizes an entry's associated PR numbers, supporting both single `prNumber`
+ * and multi-PR `prNumbers` arrays.
+ */
+export function getEntryPrNumbers(entry: ChangelogEntry): number[] {
+  const prs = new Set<number>();
+
+  if (Array.isArray(entry.prNumbers)) {
+    for (const pr of entry.prNumbers) {
+      if (Number.isInteger(pr) && pr > 0) {
+        prs.add(pr);
+      }
+    }
+  }
+
+  if (Number.isInteger(entry.prNumber) && (entry.prNumber as number) > 0) {
+    prs.add(entry.prNumber as number);
+  }
+
+  return Array.from(prs).sort((a, b) => a - b);
 }
 
 /**
