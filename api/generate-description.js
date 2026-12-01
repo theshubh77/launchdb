@@ -214,9 +214,20 @@ function createGenerateDescriptionHandler(deps = {}) {
       websiteAnalysis = await fetchWebsiteAnalysis(validatedLink, {
         fetchImpl,
         lookupFn: deps.lookupFn,
+        tavilyApiKey: deps.tavilyApiKey,
       });
     } catch (err) {
       console.error('Website fetch error:', err?.message || err);
+      if (err?.code === 'TAVILY_RATE_LIMITED') {
+        stream.send({
+          type: 'error',
+          step: 'generating_description',
+          errorCode: 'site_temp_error',
+          message: 'Website analysis is busy right now. Please wait a moment and try again.',
+        });
+        stream.end();
+        return;
+      }
       const siteMessage =
         err?.message === 'SSRF_BLOCKED'
           ? 'Please enter a valid public website URL.'
@@ -237,6 +248,7 @@ function createGenerateDescriptionHandler(deps = {}) {
         geminiApiKey: deps.geminiApiKey,
         geminiApiUrl: deps.geminiApiUrl,
         geminiModel: deps.geminiModel,
+        platform,
       });
 
       stream.send({ type: 'step', step: 'generating_description', status: 'completed' });
