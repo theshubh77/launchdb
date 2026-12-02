@@ -1,128 +1,160 @@
-const { z } = require('zod');
-const { validateSubmissionUrl } = require('./_lib/directoryHelpers');
+/* eslint-disable @typescript-eslint/no-require-imports */
+const {
+  LAUNCHDB_GITHUB_ISSUES_URL,
+  submitDirectoryRequestSchema,
+  detectPlatformFromUrl,
+  extractClientIp,
+  consumeRateLimit,
+  applyApiSecurityHeaders,
+  parseJsonBody,
+  createStreamWriter,
+  verifyTurnstileToken,
+  sanitizeIssuePlainText,
+  assertSafePublicUrl,
+  verifySubmissionDuplicatesAndDr,
+} = require('./_lib/directoryHelpers');
 
-const submitDirectorySchema = z.object({
-  name: z.string()
-    .trim()
-    .min(1, "Directory name is required")
-    .max(30, "Directory name must be 30 characters or less"),
-  description: z.string()
-    .trim()
-    .min(1, "Description is required")
-    .max(140, "Description must be 140 characters or less"),
-  link: z.string()
-    .trim()
-    .min(1, "Submission link is required")
-    .superRefine((val, ctx) => {
-      const errorMsg = validateSubmissionUrl(val);
-      if (errorMsg) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: errorMsg
-        });
-      }
-    }),
-  platform: z.preprocess(
-    (val) => (typeof val === 'string' ? val.trim().toLowerCase() : val),
-    z.enum(["web", "reddit", "x", "facebook", "github"], {
-      message: "Invalid platform selected",
-    })
-  ),
-  turnstileToken: z.string().min(1, "Please complete the security check"),
-});
+const PLATFORM_LABELS = {
+  web: 'Web Directory',
+  reddit: 'Reddit',
+  x: 'X (Twitter)',
+  facebook: 'Facebook',
+  github: 'GitHub',
+};
 
-module.exports = async function handler(request, response) {
-  // CORS Headers
-  response.setHeader('Access-Control-Allow-Credentials', true);
-  response.setHeader('Access-Control-Allow-Origin', '*');
-  response.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  response.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+const PLATFORM_NAME_PREFIXES = {
+  reddit: 'r/',
+  x: 'x/',
+  facebook: 'fb/',
+  github: 'gh/',
+};
 
-  // Handle OPTIONS request
-  if (request.method === 'OPTIONS') {
-    return response.status(200).end();
-  }
+function createSubmitDirectoryHandler(deps = {}) {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
 
-  if (request.method !== 'POST') {
-    return response.status(405).json({ error: 'Method Not Allowed' });
-  }
+  return async function handler(request, response) {
+    const { originAllowed } = applyApiSecurityHeaders(request, response, deps);
 
-  const parseResult = submitDirectorySchema.safeParse(request.body);
-  if (!parseResult.success) {
-    const errorMessage = parseResult.error.issues[0].message;
-    return response.status(400).json({ error: errorMessage });
-  }
+    if (request.method === 'OPTIONS') {
+      return response.status(originAllowed ? 200 : 403).end();
+    }
 
-  const { name: validatedName, description: validatedDesc, link: validatedLink, platform: validatedPlatform, turnstileToken: validatedToken } = parseResult.data;
+    if (!originAllowed) {
+      return response.status(403).json({ error: 'Forbidden origin' });
+    }
 
-  // Verify Cloudflare Turnstile token
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
-  if (!turnstileSecret) {
-    return response.status(500).json({ error: 'Turnstile secret not configured on server' });
-  }
+    if (request.method !== 'POST') {
+      return response.status(405).json({ error: 'Method Not Allowed' });
+    }
 
-  try {
-    const turnstileResponse = await fetch(
-      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+    const parsedBody = parseJsonBody(request.body);
+    if (parsedBody.__tooLarge) {
+      return response.status(413).json({ error: 'Request payload is too large.' });
+    }
+
+    const parseResult = submitDirectoryRequestSchema.safeParse(parsedBody);
+    if (!parseResult.success) {
+      return response.status(400).json({ error: parseResult.error.issues[0].message });
+    }
+
+    const {
+      name: validatedName,
+      description: validatedDesc,
+      link: validatedLink,
+      platform: requestedPlatform,
+      turnstileToken: validatedToken,
+    } = parseResult.data;
+
+    // Derive platform strictly from URL so clients cannot spoof "reddit"/"x" to skip DR checks
+    const canonicalPlatform = detectPlatformFromUrl(validatedLink);
+    if (requestedPlatform !== canonicalPlatform) {
+      return response
+        .status(400)
+        .json({ error: 'Selected platform category does not match the submission link.' });
+    }
+
+    const clientIp = extractClientIp(request);
+    const rateStatus = consumeRateLimit(clientIp, deps.now ? deps.now() : Date.now(), {
+      bucket: 'submit',
+      maxPerMinute: 5,
+      maxPerHour: 15,
+    });
+    if (!rateStatus.allowed) {
+      response.setHeader('Retry-After', String(rateStatus.retryAfterSeconds));
+      return response.status(429).json({
+        error: 'Too many requests. Please wait a moment and try again.',
+      });
+    }
+
+    const turnstileCheck = await verifyTurnstileToken(validatedToken, clientIp, {
+      ...deps,
+      fetchImpl,
+    });
+    if (!turnstileCheck.ok) {
+      return response.status(turnstileCheck.status).json({ error: turnstileCheck.error });
+    }
+
+    const githubToken = deps.githubToken ?? process.env.GITHUB_TOKEN?.trim();
+    if (!githubToken) {
+      return response.status(500).json({ error: 'Something went wrong. Please try again later.' });
+    }
+
+    const stream = createStreamWriter(response);
+
+    // Steps 1 & 2: Verify not duplicate (published or pending) and passes DR criteria before creating issue
+    const eligibility = await verifySubmissionDuplicatesAndDr(
+      validatedLink,
+      canonicalPlatform,
+      stream,
       {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          secret: turnstileSecret,
-          response: validatedToken,
-        }),
+        fetchImpl,
+        fallbackEntries: deps.fallbackEntries,
+        ahrefsApiKey: deps.ahrefsApiKey,
+        githubToken,
+        checkPendingIssues: true,
       }
     );
 
-    const turnstileResult = await turnstileResponse.json();
-    if (!turnstileResult.success) {
-      return response.status(400).json({ error: 'Security check failed. Please try again.' });
+    if (!eligibility.ok) {
+      stream.end();
+      return;
     }
-  } catch (error) {
-    console.error('Turnstile verification error:', error);
-    return response.status(500).json({ error: 'Internal server error during verification' });
-  }
 
-  const githubToken = process.env.GITHUB_TOKEN;
-  if (!githubToken) {
-    return response.status(500).json({ error: 'GitHub token not configured on server' });
-  }
+    // Step 3: Validate public hostname/SSRF safety and create GitHub submission issue
+    stream.send({ type: 'step', step: 'submitting_directory', status: 'in_progress' });
 
-  // Format name with platform prefixes if not already done
-  let formattedName = validatedName;
-  if (validatedPlatform === "reddit" && !formattedName.toLowerCase().startsWith("r/")) {
-    formattedName = `r/${formattedName}`;
-  } else if (validatedPlatform === "x" && !formattedName.toLowerCase().startsWith("x/")) {
-    formattedName = `x/${formattedName}`;
-  } else if (validatedPlatform === "facebook" && !formattedName.toLowerCase().startsWith("fb/")) {
-    formattedName = `fb/${formattedName}`;
-  } else if (validatedPlatform === "github" && !formattedName.toLowerCase().startsWith("gh/")) {
-    formattedName = `gh/${formattedName}`;
-  }
+    try {
+      await assertSafePublicUrl(validatedLink, deps.lookupFn);
+    } catch (err) {
+      console.error('Submit URL SSRF/DNS check failed:', err?.message || err);
+      stream.send({
+        type: 'error',
+        step: 'submitting_directory',
+        errorCode: 'invalid_public_url',
+        message: 'Please enter a valid, live public website URL.',
+      });
+      stream.end();
+      return;
+    }
 
-  const platformLabels = {
-    web: 'Web Directory',
-    reddit: 'Reddit',
-    x: 'X (Twitter)',
-    facebook: 'Facebook',
-    github: 'GitHub'
-  };
-  const fullPlatformName = platformLabels[validatedPlatform] || validatedPlatform;
+    let formattedName = sanitizeIssuePlainText(validatedName);
+    const expectedPrefix = PLATFORM_NAME_PREFIXES[canonicalPlatform];
+    if (expectedPrefix && !formattedName.toLowerCase().startsWith(expectedPrefix)) {
+      formattedName = `${expectedPrefix}${formattedName}`;
+    }
 
-  const title = `[New Directory | via LaunchDB]: ${formattedName}`;
-  const body = `> [!NOTE]
+    const safeDesc = sanitizeIssuePlainText(validatedDesc);
+    const fullPlatformName = PLATFORM_LABELS[canonicalPlatform] || canonicalPlatform;
+
+    const title = `[New Directory | via LaunchDB]: ${formattedName}`;
+    const body = `> [!NOTE]
 > This issue was automatically created via the [LaunchDB](https://launchdb.vercel.app) submit directory form and was not created directly by @theshubh77.
 
 ### Directory Name
 ${formattedName}
 
 ### Description
-${validatedDesc}
+${safeDesc}
 
 ### Submission Link
 ${validatedLink}
@@ -130,42 +162,57 @@ ${validatedLink}
 ### Platform Category
 ${fullPlatformName}`;
 
-  try {
-    const apiResponse = await fetch(
-      'https://api.github.com/repos/theshubh77/awesome-saas-directories/issues',
-      {
+    try {
+      const apiResponse = await fetchImpl(LAUNCHDB_GITHUB_ISSUES_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(8000),
         headers: {
-          'Authorization': `token ${githubToken}`,
-          'Accept': 'application/vnd.github.v3+json',
+          Authorization: `token ${githubToken}`,
+          Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
-          'User-Agent': 'LaunchDB-Submit-Bot'
+          'User-Agent': 'LaunchDB-Submit-Bot',
         },
         body: JSON.stringify({
           title,
           body,
-          labels: ['enhancement']
-        })
-      }
-    );
-
-    if (!apiResponse.ok) {
-      const errorText = await apiResponse.text();
-      console.error('GitHub API error:', errorText);
-      return response.status(apiResponse.status).json({ 
-        error: `Failed to create GitHub issue: ${apiResponse.statusText}`,
-        details: errorText 
+          labels: ['enhancement'],
+        }),
       });
-    }
 
-    const issueData = await apiResponse.json();
-    return response.status(200).json({ 
-      success: true, 
-      issueUrl: issueData.html_url,
-      issueNumber: issueData.number
-    });
-  } catch (error) {
-    console.error('Error submitting to GitHub:', error);
-    return response.status(500).json({ error: 'Internal server error', details: error.message });
-  }
+      if (!apiResponse.ok) {
+        const errorText = await apiResponse.text();
+        console.error('GitHub API error:', apiResponse.status, errorText);
+        stream.send({
+          type: 'error',
+          step: 'submitting_directory',
+          errorCode: 'submit_error',
+          message: 'Unable to submit directory right now. Please try again later.',
+        });
+        stream.end();
+        return;
+      }
+
+      const issueData = await apiResponse.json();
+      stream.send({ type: 'step', step: 'submitting_directory', status: 'completed' });
+      stream.send({
+        type: 'success',
+        issueUrl: issueData.html_url,
+        issueNumber: issueData.number,
+      });
+      stream.end();
+    } catch (error) {
+      console.error('Error submitting to GitHub:', error?.message || error);
+      stream.send({
+        type: 'error',
+        step: 'submitting_directory',
+        errorCode: 'submit_error',
+        message: 'Something went wrong while creating the submission. Please try again later.',
+      });
+      stream.end();
+    }
+  };
 }
+
+const handler = createSubmitDirectoryHandler();
+module.exports = handler;
+module.exports.createSubmitDirectoryHandler = createSubmitDirectoryHandler;

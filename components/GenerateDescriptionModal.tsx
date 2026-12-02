@@ -1,17 +1,23 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  Sparkle,
-  X,
-  Spinner,
-  Check,
-  Gauge,
-  MagnifyingGlass,
-  WarningCircle,
-} from "@phosphor-icons/react";
-import { validateSubmissionUrl, getSubmissionIdentityKeys } from "../app/utils/url";
+import { Sparkle, X, Spinner } from "@phosphor-icons/react";
+import { validateSubmissionUrl } from "../app/utils/url";
+import { readNdjsonStream } from "../app/utils/ndjson";
 import type { PlatformType } from "../app/utils/directory";
+import VerificationStepper, {
+  createVerificationSteps,
+  createStepsForFailedStep,
+  findRejectedEntry,
+  getRejectionBlockKey,
+  type VerificationStepKey,
+  type VerificationStepState,
+  type StepStatus,
+  type RejectedLinkEntry,
+} from "./VerificationStepper";
+
+export type { RejectedLinkEntry };
+export type AiStepKey = "checking_duplicates" | "checking_dr" | "generating_description";
 
 interface TurnstileRenderOptions {
   sitekey: string;
@@ -29,19 +35,6 @@ interface TurnstileApi {
 
 interface WindowWithTurnstile extends Window {
   turnstile?: TurnstileApi;
-}
-
-export type AiStepKey = "checking_duplicates" | "checking_dr" | "generating_description";
-type StepStatus = "pending" | "in_progress" | "completed" | "skipped" | "error";
-
-interface StepState {
-  key: AiStepKey;
-  status: StepStatus;
-}
-
-export interface RejectedLinkEntry {
-  step: AiStepKey;
-  message: string;
 }
 
 interface StreamStepEvent {
@@ -83,88 +76,6 @@ export interface GenerateDescriptionModalProps {
 
 const TURNSTILE_SITEKEY = "0x4AAAAAADfY5f5eyqmjXZrK";
 
-function createInitialSteps(): StepState[] {
-  return [
-    { key: "checking_duplicates", status: "pending" },
-    { key: "checking_dr", status: "pending" },
-    { key: "generating_description", status: "pending" },
-  ];
-}
-
-function createStepsForFailedStep(failedStep: AiStepKey): StepState[] {
-  const order: AiStepKey[] = ["checking_duplicates", "checking_dr", "generating_description"];
-  const failedIndex = order.indexOf(failedStep);
-  return order.map((key, index) => {
-    if (index < failedIndex) return { key, status: "completed" };
-    if (index === failedIndex) return { key, status: "error" };
-    return { key, status: "pending" };
-  });
-}
-
-function getActiveStepText(step: AiStepKey): string {
-  switch (step) {
-    case "checking_duplicates":
-      return "Checking duplicates...";
-    case "checking_dr":
-      return "Checking DR...";
-    case "generating_description":
-      return "Generating description...";
-  }
-}
-
-function getStepAriaLabel(step: AiStepKey): string {
-  switch (step) {
-    case "checking_duplicates":
-      return "Checking duplicates";
-    case "checking_dr":
-      return "Checking DR";
-    case "generating_description":
-      return "Generating description";
-  }
-}
-
-function getConnectorClass(leftStatus: StepStatus, rightStatus: StepStatus): string {
-  if (leftStatus === "error" || rightStatus === "error") return "error";
-  if (leftStatus === "completed" || leftStatus === "skipped") return "done";
-  return "";
-}
-
-function renderStepIcon(step: StepState) {
-  if (step.status === "completed" || step.status === "skipped") {
-    return <Check size={16} weight="bold" />;
-  }
-  if (step.status === "error") {
-    return <X size={16} weight="bold" />;
-  }
-  const activeClass = step.status === "in_progress" ? `ai-step-svg--${step.key}` : "";
-  if (step.key === "checking_duplicates") {
-    return <MagnifyingGlass size={16} weight="bold" className={activeClass} />;
-  }
-  if (step.key === "checking_dr") {
-    return <Gauge size={16} weight="bold" className={activeClass} />;
-  }
-  return <Sparkle size={16} weight="fill" className={activeClass} />;
-}
-
-function findRejectedEntry(
-  rawUrl: string,
-  rejectedLinks: Record<string, RejectedLinkEntry>
-): RejectedLinkEntry | null {
-  const keys = getSubmissionIdentityKeys(rawUrl);
-  if (!keys) return null;
-
-  if (rejectedLinks[keys.duplicateKey]) {
-    return rejectedLinks[keys.duplicateKey];
-  }
-  if (keys.domainKey && rejectedLinks[keys.domainKey]) {
-    return rejectedLinks[keys.domainKey];
-  }
-  if (rejectedLinks[keys.exactUrlKey]) {
-    return rejectedLinks[keys.exactUrlKey];
-  }
-  return null;
-}
-
 export default function GenerateDescriptionModal({
   initialLink,
   linkPlaceholder,
@@ -193,10 +104,10 @@ export default function GenerateDescriptionModal({
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [hasStarted, setHasStarted] = useState<boolean>(() => Boolean(initialRejectedMatch));
-  const [steps, setSteps] = useState<StepState[]>(() =>
+  const [steps, setSteps] = useState<VerificationStepState[]>(() =>
     initialRejectedMatch
-      ? createStepsForFailedStep(initialRejectedMatch.step)
-      : createInitialSteps()
+      ? createStepsForFailedStep("generating_description", initialRejectedMatch.step)
+      : createVerificationSteps("generating_description")
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(
     () => initialRejectedMatch?.message ?? null
@@ -213,11 +124,6 @@ export default function GenerateDescriptionModal({
     if (!trimmed) return null;
     return findRejectedEntry(trimmed, rejectedLinks);
   }, [link, rejectedLinks]);
-
-  const activeStep = useMemo(
-    () => steps.find((item) => item.status === "in_progress") ?? null,
-    [steps]
-  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -344,7 +250,7 @@ export default function GenerateDescriptionModal({
     }
   }, []);
 
-  const updateStep = useCallback((stepKey: AiStepKey, status: StepStatus) => {
+  const updateStep = useCallback((stepKey: VerificationStepKey, status: StepStatus) => {
     setSteps((prev) =>
       prev.map((item) => (item.key === stepKey ? { ...item, status } : item))
     );
@@ -359,7 +265,7 @@ export default function GenerateDescriptionModal({
       setLinkError(null);
       setErrorMessage(null);
       setHasStarted(false);
-      setSteps(createInitialSteps());
+      setSteps(createVerificationSteps("generating_description"));
       return;
     }
 
@@ -370,11 +276,11 @@ export default function GenerateDescriptionModal({
     if (rejectedMatch) {
       setErrorMessage(rejectedMatch.message);
       setHasStarted(true);
-      setSteps(createStepsForFailedStep(rejectedMatch.step));
+      setSteps(createStepsForFailedStep("generating_description", rejectedMatch.step));
     } else {
       setErrorMessage(null);
       setHasStarted(false);
-      setSteps(createInitialSteps());
+      setSteps(createVerificationSteps("generating_description"));
     }
   };
 
@@ -397,7 +303,7 @@ export default function GenerateDescriptionModal({
     setLinkError(null);
     setTurnstileError(null);
     setErrorMessage(null);
-    setSteps(createInitialSteps());
+    setSteps(createVerificationSteps("generating_description"));
     setHasStarted(true);
     setIsGenerating(true);
 
@@ -432,17 +338,6 @@ export default function GenerateDescriptionModal({
         return;
       }
 
-      if (!response.body) {
-        setErrorMessage(
-          "Something went wrong while generating the description. Please try again."
-        );
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
       const handleEvent = (event: StreamEvent) => {
         if (event.type === "step") {
           updateStep(event.step, event.status);
@@ -463,16 +358,11 @@ export default function GenerateDescriptionModal({
             event.errorCode === "low_dr" ||
             event.errorCode === "site_unreachable"
           ) {
-            const keys = getSubmissionIdentityKeys(trimmedLink);
-            if (keys) {
-              let blockKey = keys.duplicateKey;
-              if (event.errorCode === "low_dr" && keys.domainKey) {
-                blockKey = keys.domainKey;
-              } else if (event.errorCode === "site_unreachable") {
-                blockKey = keys.exactUrlKey;
-              }
+            const blockKey = getRejectionBlockKey(trimmedLink, event.errorCode);
+            if (blockKey) {
               onRecordRejection(blockKey, {
                 step: failedStep,
+                errorCode: event.errorCode,
                 message: displayError,
               });
             }
@@ -486,30 +376,12 @@ export default function GenerateDescriptionModal({
         }
       };
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          try {
-            handleEvent(JSON.parse(line) as StreamEvent);
-          } catch {
-            // Skip malformed chunks cleanly
-          }
-        }
-      }
-
-      const remainder = (buffer + decoder.decode()).trim();
-      if (remainder) {
-        try {
-          handleEvent(JSON.parse(remainder) as StreamEvent);
-        } catch {
-          // Ignore trailing invalid fragment
-        }
+      const streamed = await readNdjsonStream<StreamEvent>(response, handleEvent);
+      if (!streamed) {
+        setErrorMessage(
+          "Something went wrong while generating the description. Please try again."
+        );
+        return;
       }
 
       if (completedPayload) {
@@ -606,45 +478,11 @@ export default function GenerateDescriptionModal({
             {linkError && <span className="error-message">{linkError}</span>}
           </div>
 
-          {hasStarted && (
-            <div className="ai-stepper" role="region" aria-label="Verification progress">
-              <div className="ai-stepper-track" role="list">
-                {steps.map((step, index) => (
-                  <React.Fragment key={step.key}>
-                    <div
-                      role="listitem"
-                      className={`ai-step-node ai-step-node--${step.status}`}
-                      aria-label={getStepAriaLabel(step.key)}
-                      aria-current={step.status === "in_progress" ? "step" : undefined}
-                    >
-                      <div className="ai-step-icon">{renderStepIcon(step)}</div>
-                    </div>
-                    {index < steps.length - 1 && (
-                      <div
-                        aria-hidden="true"
-                        className={`ai-step-connector ${getConnectorClass(
-                          step.status,
-                          steps[index + 1].status
-                        )}`}
-                      />
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-              {activeStep && (
-                <p className="ai-stepper-active-text" aria-live="polite">
-                  {getActiveStepText(activeStep.key)}
-                </p>
-              )}
-            </div>
-          )}
-
-          {errorMessage && (
-            <div className="status-banner error ai-status-banner" role="alert">
-              <WarningCircle size={17} weight="fill" style={{ flexShrink: 0 }} />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+          <VerificationStepper
+            steps={steps}
+            showStepper={hasStarted}
+            errorMessage={errorMessage}
+          />
 
           <div className="turnstile-wrapper">
             {isTurnstileLoading && (

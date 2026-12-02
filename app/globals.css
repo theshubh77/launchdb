@@ -3992,6 +3992,10 @@ select.form-input option {
   animation: ai-sparkle 1.3s ease-in-out infinite;
 }
 
+.ai-step-svg--submitting_directory {
+  animation: ai-send 1.2s ease-in-out infinite;
+}
+
 .ai-step-connector {
   height: 2px;
   width: 100%;
@@ -4064,6 +4068,18 @@ select.form-input option {
   }
 }
 
+@keyframes ai-send {
+  0%,
+  100% {
+    transform: translate(-1.5px, 1.5px) scale(0.95);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate(1.5px, -1.5px) scale(1.08);
+    opacity: 1;
+  }
+}
+
 @keyframes ai-text-fade {
   from {
     opacity: 0;
@@ -4080,6 +4096,7 @@ select.form-input option {
   .ai-step-svg--checking_duplicates,
   .ai-step-svg--checking_dr,
   .ai-step-svg--generating_description,
+  .ai-step-svg--submitting_directory,
   .ai-stepper-active-text {
     animation: none;
   }

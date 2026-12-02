@@ -46,6 +46,10 @@ const TRACKING_QUERY_PARAMS = new Set([
 const MIN_DESCRIPTION_LENGTH = 110;
 const MAX_DESCRIPTION_LENGTH = 140;
 const MIN_ALLOWED_DR = 5;
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const LAUNCHDB_GITHUB_ISSUES_URL =
+  'https://api.github.com/repos/theshubh77/awesome-saas-directories/issues';
+const DEFAULT_PRODUCTION_ORIGIN = 'https://launchdb.vercel.app';
 const MAX_SITE_BYTES = 300 * 1024;
 const SITE_FETCH_TIMEOUT_MS = 4500;
 const SOCIAL_DIRECT_TIMEOUT_MS = 3000;
@@ -53,6 +57,7 @@ const TAVILY_TIMEOUT_MS = 7000;
 const RATE_LIMIT_MINUTE_MAX = 6;
 const RATE_LIMIT_HOUR_MAX = 25;
 const RATE_LIMIT_STORE_CAP = 2000;
+const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
 const VERIFIED_140_CHAR_EXAMPLES = [
   'A curated directory and community platform for micro-SaaS founders and makers to showcase products and track milestones.',
@@ -217,6 +222,7 @@ const generateDescriptionRequestSchema = z.object({
     .string()
     .trim()
     .min(1, 'Submission link is required')
+    .max(500, 'Submission link is too long')
     .superRefine((val, ctx) => {
       const errorMsg = validateSubmissionUrl(val);
       if (errorMsg) {
@@ -226,8 +232,106 @@ const generateDescriptionRequestSchema = z.object({
         });
       }
     }),
-  turnstileToken: z.string().trim().min(1, 'Please complete the security check'),
+  turnstileToken: z
+    .string()
+    .trim()
+    .min(1, 'Please complete the security check')
+    .max(4096, 'Invalid security token'),
 });
+
+const submitDirectoryRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Directory name is required')
+    .max(30, 'Directory name must be 30 characters or less')
+    .refine((val) => !/[\r\n\t]/.test(val), 'Directory name must be a single line'),
+  description: z
+    .string()
+    .trim()
+    .min(1, 'Description is required')
+    .max(140, 'Description must be 140 characters or less')
+    .refine((val) => !/[\r\n\t]/.test(val), 'Description must be a single line'),
+  link: z
+    .string()
+    .trim()
+    .min(1, 'Submission link is required')
+    .max(500, 'Submission link is too long')
+    .superRefine((val, ctx) => {
+      const errorMsg = validateSubmissionUrl(val);
+      if (errorMsg) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: errorMsg,
+        });
+      }
+    }),
+  platform: z.preprocess(
+    (val) => (typeof val === 'string' ? val.trim().toLowerCase() : val),
+    z.enum(['web', 'reddit', 'x', 'facebook', 'github'], {
+      message: 'Invalid platform selected',
+    })
+  ),
+  turnstileToken: z
+    .string()
+    .trim()
+    .min(1, 'Please complete the security check')
+    .max(4096, 'Invalid security token'),
+});
+
+const reportBrokenLinkRequestSchema = z
+  .object({
+    directoryName: z
+      .string()
+      .trim()
+      .min(1, 'Please select a directory')
+      .max(120, 'Invalid directory name')
+      .refine((val) => !/[\r\n\t]/.test(val), 'Invalid directory name'),
+    reason: z.enum(['down_404', 'submit_changed', 'other'], {
+      message: 'Invalid reason selected',
+    }),
+    otherDescription: z
+      .string()
+      .trim()
+      .max(200, 'Description must be 200 characters or less')
+      .refine((val) => !/[\r\n\t]/.test(val), 'Description must be a single line')
+      .optional(),
+    newSubmitLink: z
+      .string()
+      .trim()
+      .max(500, 'Submission link is too long')
+      .optional()
+      .superRefine((val, ctx) => {
+        if (!val) return;
+        const errorMsg = validateSubmissionUrl(val);
+        if (errorMsg) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: errorMsg,
+          });
+        }
+      }),
+    turnstileToken: z
+      .string()
+      .trim()
+      .min(1, 'Please complete the security check')
+      .max(4096, 'Invalid security token'),
+  })
+  .refine(
+    (data) => {
+      if (
+        data.reason === 'other' &&
+        (!data.otherDescription || data.otherDescription.trim() === '')
+      ) {
+        return false;
+      }
+      return true;
+    },
+    {
+      message: 'Please specify the other reason',
+      path: ['otherDescription'],
+    }
+  );
 
 /**
  * Classifies a submission URL into LaunchDB's platform categories from its hostname.
@@ -360,29 +464,35 @@ function findDuplicateDirectory(targetUrl, entries) {
 }
 
 /**
- * Extracts a client IP address from Vercel / Node proxy headers for rate limiting and Turnstile.
+ * Extracts a client IP address from trusted reverse-proxy headers before X-Forwarded-For fallback.
  */
 function extractClientIp(request) {
   const headers = request?.headers || {};
+  const trustedProxyIp =
+    headers['x-vercel-forwarded-for'] ||
+    headers['X-Vercel-Forwarded-For'] ||
+    headers['cf-connecting-ip'] ||
+    headers['CF-Connecting-IP'] ||
+    headers['x-real-ip'] ||
+    headers['X-Real-IP'];
+  if (typeof trustedProxyIp === 'string' && trustedProxyIp.trim()) {
+    return trustedProxyIp.split(',')[0].trim();
+  }
   const forwarded = headers['x-forwarded-for'] || headers['X-Forwarded-For'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
-  }
-  const realIp =
-    headers['cf-connecting-ip'] ||
-    headers['x-real-ip'] ||
-    headers['X-Real-IP'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
   }
   return request?.socket?.remoteAddress || 'unknown';
 }
 
 /**
- * Enforces sliding-window per-IP request limits to protect free external APIs from abuse.
+ * Enforces sliding-window per-IP request limits to protect external APIs and GitHub quotas from abuse.
  */
-function consumeRateLimit(clientIp, now = Date.now()) {
-  const key = String(clientIp || 'unknown');
+function consumeRateLimit(clientIp, now = Date.now(), options = {}) {
+  const bucket = String(options.bucket || 'default');
+  const maxPerMinute = options.maxPerMinute ?? RATE_LIMIT_MINUTE_MAX;
+  const maxPerHour = options.maxPerHour ?? RATE_LIMIT_HOUR_MAX;
+  const key = `${bucket}:${String(clientIp || 'unknown')}`;
   const oneHourAgo = now - 3600 * 1000;
   const oneMinuteAgo = now - 60 * 1000;
 
@@ -400,14 +510,14 @@ function consumeRateLimit(clientIp, now = Date.now()) {
   const timestamps = (rateLimitStore.get(key) || []).filter((t) => t > oneHourAgo);
   const minuteTimestamps = timestamps.filter((t) => t > oneMinuteAgo);
 
-  if (minuteTimestamps.length >= RATE_LIMIT_MINUTE_MAX) {
+  if (minuteTimestamps.length >= maxPerMinute) {
     const oldestMinute = minuteTimestamps[0];
     const retryAfterSeconds = Math.max(1, Math.ceil((oldestMinute + 60 * 1000 - now) / 1000));
     rateLimitStore.set(key, timestamps);
     return { allowed: false, retryAfterSeconds };
   }
 
-  if (timestamps.length >= RATE_LIMIT_HOUR_MAX) {
+  if (timestamps.length >= maxPerHour) {
     const oldestHour = timestamps[0];
     const retryAfterSeconds = Math.max(1, Math.ceil((oldestHour + 3600 * 1000 - now) / 1000));
     rateLimitStore.set(key, timestamps);
@@ -421,6 +531,181 @@ function consumeRateLimit(clientIp, now = Date.now()) {
 
 function resetRateLimitStore() {
   rateLimitStore.clear();
+}
+
+function getAllowedCorsConfig(options = {}) {
+  const isProd = (options.vercelEnv ?? process.env.VERCEL_ENV) === 'production';
+  const origins = new Set([DEFAULT_PRODUCTION_ORIGIN]);
+  const envOrigins = [
+    process.env.ALLOWED_ORIGIN,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//i, '')}`
+      : '',
+    process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//i, '')}`
+      : '',
+  ];
+  for (const item of envOrigins) {
+    if (!item) continue;
+    for (const part of String(item).split(',')) {
+      const trimmed = part.trim().replace(/\/+$/, '');
+      if (trimmed) origins.add(trimmed.toLowerCase());
+    }
+  }
+  if (!isProd) {
+    origins.add('http://localhost:3000');
+    origins.add('http://127.0.0.1:3000');
+  }
+
+  const hostnames = new Set();
+  for (const origin of origins) {
+    try {
+      hostnames.add(new URL(origin).hostname.toLowerCase());
+    } catch {
+      // Ignore malformed origin config
+    }
+  }
+  return { origins, hostnames };
+}
+
+/**
+ * Sets strict CORS/security headers and rejects disallowed browser Origin headers on mutations.
+ */
+function applyApiSecurityHeaders(request, response, options = {}) {
+  const { origins } = getAllowedCorsConfig(options);
+  const rawOrigin = request?.headers?.origin || request?.headers?.Origin;
+  const normalizedOrigin = typeof rawOrigin === 'string' ? rawOrigin.trim().replace(/\/+$/, '').toLowerCase() : '';
+  const originAllowed = !normalizedOrigin || origins.has(normalizedOrigin);
+
+  response.setHeader('Vary', 'Origin');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  response.setHeader(
+    'Access-Control-Allow-Origin',
+    normalizedOrigin && originAllowed ? rawOrigin.trim() : DEFAULT_PRODUCTION_ORIGIN
+  );
+
+  return { originAllowed };
+}
+
+function parseJsonBody(body) {
+  if (body && typeof body === 'object') {
+    if (JSON.stringify(body).length > MAX_REQUEST_BODY_BYTES) {
+      return { __tooLarge: true };
+    }
+    return body;
+  }
+  if (typeof body === 'string') {
+    if (body.length > MAX_REQUEST_BODY_BYTES) {
+      return { __tooLarge: true };
+    }
+    try {
+      return JSON.parse(body);
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function createStreamWriter(response) {
+  response.statusCode = 200;
+  response.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-cache, no-transform');
+  response.setHeader('X-Accel-Buffering', 'no');
+
+  return {
+    send(event) {
+      response.write(`${JSON.stringify(event)}\n`);
+      if (typeof response.flush === 'function') {
+        response.flush();
+      }
+    },
+    end() {
+      response.end();
+    },
+  };
+}
+
+/**
+ * Verifies a single-use Cloudflare Turnstile token server-side and validates its hostname when returned.
+ */
+async function verifyTurnstileToken(token, clientIp, deps = {}) {
+  const turnstileSecret = deps.turnstileSecretKey ?? process.env.TURNSTILE_SECRET_KEY;
+  if (!turnstileSecret) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Something went wrong. Please try again later.',
+    };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  try {
+    const verifyBody = {
+      secret: turnstileSecret,
+      response: token,
+    };
+    if (clientIp && clientIp !== 'unknown') {
+      verifyBody.remoteip = clientIp;
+    }
+
+    const turnstileResponse = await fetchImpl(TURNSTILE_VERIFY_URL, {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(verifyBody),
+    });
+
+    const turnstileResult = await turnstileResponse.json();
+    if (!turnstileResult?.success) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Security check failed. Please try again.',
+      };
+    }
+
+    if (typeof turnstileResult.hostname === 'string' && turnstileResult.hostname.trim()) {
+      const { hostnames } = getAllowedCorsConfig(deps);
+      const tokenHost = turnstileResult.hostname.trim().toLowerCase();
+      if (!hostnames.has(tokenHost)) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Security check failed. Please try again.',
+        };
+      }
+    }
+
+    return { ok: true };
+  } catch (err) {
+    console.error('Turnstile verification error:', err?.message || err);
+    return {
+      ok: false,
+      status: 500,
+      error: 'Something went wrong during verification. Please try again.',
+    };
+  }
+}
+
+/**
+ * Sanitizes single-line untrusted strings written to GitHub issues against mentions and Markdown injection.
+ */
+function sanitizeIssuePlainText(value) {
+  return String(value || '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/([#@`>|*_\[\]()<])/g, (char, _full, offset, str) => {
+      if (char === '@') return '[@]';
+      if (char === '#' && (offset === 0 || str[offset - 1] === ' ')) return '\\#';
+      if (char === '>' && (offset === 0 || str[offset - 1] === ' ')) return '\\>';
+      if (char === '<') return '&lt;';
+      return char;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function ipv4ToInt(ip) {
@@ -1569,6 +1854,163 @@ async function checkAhrefsFreeDomainRating(rawUrl, options = {}) {
   };
 }
 
+/**
+ * Checks open pending directory submission issues on GitHub so identical submissions cannot flood the queue.
+ */
+async function findPendingSubmissionIssue(targetUrl, options = {}) {
+  const githubToken = options.githubToken ?? process.env.GITHUB_TOKEN?.trim();
+  if (!githubToken) return null;
+
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  let targetKey;
+  try {
+    targetKey = normalizeDirectoryKey(targetUrl).canonicalKey;
+  } catch {
+    return null;
+  }
+
+  try {
+    const res = await fetchImpl(`${LAUNCHDB_GITHUB_ISSUES_URL}?state=open&per_page=100`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: 'application/vnd.github.v3+json',
+        'User-Agent': 'LaunchDB-Submit-Bot',
+      },
+    });
+    if (!res.ok) return null;
+
+    const issues = await res.json();
+    if (!Array.isArray(issues)) return null;
+
+    for (const issue of issues) {
+      if (!issue || issue.pull_request) continue;
+      if (!String(issue.title || '').startsWith('[New Directory | via LaunchDB]:')) continue;
+
+      const linkMatch = String(issue.body || '').match(
+        /###\s*Submission Link\s*\r?\n+([^\s\r\n<>]+)/i
+      );
+      if (!linkMatch) continue;
+
+      try {
+        const pendingKey = normalizeDirectoryKey(linkMatch[1]).canonicalKey;
+        if (pendingKey === targetKey) {
+          return {
+            issueNumber: issue.number,
+            title: issue.title,
+          };
+        }
+      } catch {
+        // Ignore malformed links in existing issues
+      }
+    }
+  } catch {
+    // Non-fatal fallback if pending issue scan times out
+  }
+  return null;
+}
+
+/**
+ * Shared NDJSON step verifier checking published + pending duplicates first, then Domain Rating (Web only).
+ */
+async function verifySubmissionDuplicatesAndDr(validatedLink, platform, stream, deps = {}) {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+
+  stream.send({ type: 'step', step: 'checking_duplicates', status: 'in_progress' });
+  try {
+    const entries = await loadLaunchDbEntries({
+      fetchImpl,
+      fallbackEntries: deps.fallbackEntries,
+    });
+    const duplicate = findDuplicateDirectory(validatedLink, entries);
+    if (duplicate) {
+      stream.send({
+        type: 'error',
+        step: 'checking_duplicates',
+        errorCode: 'duplicate',
+        message: `This directory (${duplicate.name}) is already listed on LaunchDB.`,
+      });
+      return { ok: false };
+    }
+
+    if (deps.checkPendingIssues) {
+      const pending = await findPendingSubmissionIssue(validatedLink, {
+        fetchImpl,
+        githubToken: deps.githubToken,
+      });
+      if (pending) {
+        stream.send({
+          type: 'error',
+          step: 'checking_duplicates',
+          errorCode: 'duplicate',
+          message: 'This directory already has a pending submission under review.',
+        });
+        return { ok: false };
+      }
+    }
+
+    stream.send({ type: 'step', step: 'checking_duplicates', status: 'completed' });
+  } catch (err) {
+    console.error('Duplicate check error:', err?.message || err);
+    stream.send({
+      type: 'error',
+      step: 'checking_duplicates',
+      errorCode: 'duplicate_check_error',
+      message: 'Unable to check existing directories right now. Please try again shortly.',
+    });
+    return { ok: false };
+  }
+
+  stream.send({ type: 'step', step: 'checking_dr', status: 'in_progress' });
+  if (platform !== 'web') {
+    stream.send({
+      type: 'step',
+      step: 'checking_dr',
+      status: 'skipped',
+      detail: 'Skipped',
+    });
+    return { ok: true, domainRating: null };
+  }
+
+  try {
+    const drResult = await checkAhrefsFreeDomainRating(validatedLink, {
+      fetchImpl,
+      ahrefsApiKey: deps.ahrefsApiKey,
+    });
+    if (!drResult.passes) {
+      stream.send({
+        type: 'error',
+        step: 'checking_dr',
+        errorCode: 'low_dr',
+        message: "This web directory's Domain Rating is too low to be listed on LaunchDB.",
+      });
+      return { ok: false };
+    }
+
+    stream.send({
+      type: 'step',
+      step: 'checking_dr',
+      status: 'completed',
+      meta: { domainRating: drResult.domainRating },
+    });
+    return { ok: true, domainRating: drResult.domainRating };
+  } catch (err) {
+    console.error('DR check error:', err?.message || err);
+    const drErrorMessage =
+      err?.code === 'AHREFS_RATE_LIMITED'
+        ? 'Domain Rating check is busy right now. Please wait a moment and try again.'
+        : 'Unable to verify Domain Rating right now. Please try again shortly.';
+    stream.send({
+      type: 'error',
+      step: 'checking_dr',
+      errorCode: 'dr_error',
+      message: drErrorMessage,
+    });
+    return { ok: false };
+  }
+}
+
 function sanitizeDescriptionCandidate(raw) {
   let text = String(raw || '')
     .replace(/[\r\n\t]+/g, ' ')
@@ -1908,6 +2350,7 @@ async function generateStrictDescription(analysis, options = {}) {
 
 module.exports = {
   SUBMISSION_URL_REGEX,
+  LAUNCHDB_GITHUB_ISSUES_URL,
   VERIFIED_140_CHAR_EXAMPLES,
   PLATFORM_OPENER_CONFIG,
   MIN_DESCRIPTION_LENGTH,
@@ -1915,18 +2358,27 @@ module.exports = {
   MIN_ALLOWED_DR,
   validateSubmissionUrl,
   generateDescriptionRequestSchema,
+  submitDirectoryRequestSchema,
+  reportBrokenLinkRequestSchema,
   detectPlatformFromUrl,
   normalizeDirectoryKey,
   findDuplicateDirectory,
   extractClientIp,
   consumeRateLimit,
   resetRateLimitStore,
+  applyApiSecurityHeaders,
+  parseJsonBody,
+  createStreamWriter,
+  verifyTurnstileToken,
+  sanitizeIssuePlainText,
   isPrivateOrReservedIp,
   assertSafePublicUrl,
   extractWebsiteContext,
   fetchWebsiteAnalysis,
   loadLaunchDbEntries,
   checkAhrefsFreeDomainRating,
+  findPendingSubmissionIssue,
+  verifySubmissionDuplicatesAndDr,
   sanitizeDescriptionCandidate,
   validateDescriptionStrict,
   generateStrictDescription,

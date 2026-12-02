@@ -2,66 +2,29 @@
 const {
   generateDescriptionRequestSchema,
   detectPlatformFromUrl,
-  findDuplicateDirectory,
   extractClientIp,
   consumeRateLimit,
+  applyApiSecurityHeaders,
+  parseJsonBody,
+  createStreamWriter,
+  verifyTurnstileToken,
+  verifySubmissionDuplicatesAndDr,
   fetchWebsiteAnalysis,
-  loadLaunchDbEntries,
-  checkAhrefsFreeDomainRating,
   generateStrictDescription,
 } = require('./_lib/directoryHelpers');
-
-const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-
-function setCorsHeaders(response) {
-  response.setHeader('Access-Control-Allow-Credentials', true);
-  response.setHeader('Access-Control-Allow-Origin', '*');
-  response.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  response.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
-}
-
-function parseJsonBody(body) {
-  if (body && typeof body === 'object') return body;
-  if (typeof body === 'string') {
-    try {
-      return JSON.parse(body);
-    } catch {
-      return {};
-    }
-  }
-  return {};
-}
-
-function createStreamWriter(response) {
-  response.statusCode = 200;
-  response.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-  response.setHeader('Cache-Control', 'no-cache, no-transform');
-  response.setHeader('X-Accel-Buffering', 'no');
-
-  return {
-    send(event) {
-      response.write(`${JSON.stringify(event)}\n`);
-      if (typeof response.flush === 'function') {
-        response.flush();
-      }
-    },
-    end() {
-      response.end();
-    },
-  };
-}
 
 function createGenerateDescriptionHandler(deps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
 
   return async function handler(request, response) {
-    setCorsHeaders(response);
+    const { originAllowed } = applyApiSecurityHeaders(request, response, deps);
 
     if (request.method === 'OPTIONS') {
-      return response.status(200).end();
+      return response.status(originAllowed ? 200 : 403).end();
+    }
+
+    if (!originAllowed) {
+      return response.status(403).json({ error: 'Forbidden origin' });
     }
 
     if (request.method !== 'POST') {
@@ -69,6 +32,10 @@ function createGenerateDescriptionHandler(deps = {}) {
     }
 
     const body = parseJsonBody(request.body);
+    if (body.__tooLarge) {
+      return response.status(413).json({ error: 'Request payload is too large.' });
+    }
+
     const parseResult = generateDescriptionRequestSchema.safeParse(body);
     if (!parseResult.success) {
       return response.status(400).json({ error: parseResult.error.issues[0].message });
@@ -77,7 +44,9 @@ function createGenerateDescriptionHandler(deps = {}) {
     const { link: validatedLink, turnstileToken: validatedToken } = parseResult.data;
     const clientIp = extractClientIp(request);
 
-    const rateStatus = consumeRateLimit(clientIp, deps.now ? deps.now() : Date.now());
+    const rateStatus = consumeRateLimit(clientIp, deps.now ? deps.now() : Date.now(), {
+      bucket: 'generate',
+    });
     if (!rateStatus.allowed) {
       response.setHeader('Retry-After', String(rateStatus.retryAfterSeconds));
       return response.status(429).json({
@@ -85,126 +54,33 @@ function createGenerateDescriptionHandler(deps = {}) {
       });
     }
 
-    const turnstileSecret = deps.turnstileSecretKey ?? process.env.TURNSTILE_SECRET_KEY;
-    if (!turnstileSecret) {
-      return response.status(500).json({ error: 'Something went wrong. Please try again later.' });
-    }
-
-    try {
-      const verifyBody = {
-        secret: turnstileSecret,
-        response: validatedToken,
-      };
-      if (clientIp && clientIp !== 'unknown') {
-        verifyBody.remoteip = clientIp;
-      }
-
-      const turnstileResponse = await fetchImpl(TURNSTILE_VERIFY_URL, {
-        method: 'POST',
-        signal: AbortSignal.timeout(8000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(verifyBody),
-      });
-
-      const turnstileResult = await turnstileResponse.json();
-      if (!turnstileResult?.success) {
-        return response.status(400).json({ error: 'Security check failed. Please try again.' });
-      }
-    } catch (err) {
-      console.error('Turnstile verification error:', err);
-      return response
-        .status(500)
-        .json({ error: 'Something went wrong during verification. Please try again.' });
+    const turnstileCheck = await verifyTurnstileToken(validatedToken, clientIp, {
+      ...deps,
+      fetchImpl,
+    });
+    if (!turnstileCheck.ok) {
+      return response.status(turnstileCheck.status).json({ error: turnstileCheck.error });
     }
 
     const stream = createStreamWriter(response);
     const platform = detectPlatformFromUrl(validatedLink);
-    let checkedDomainRating = null;
+    const githubToken = deps.githubToken ?? process.env.GITHUB_TOKEN?.trim();
 
-    // Step 1: Duplicate directory check against LaunchDB dataset
-    stream.send({ type: 'step', step: 'checking_duplicates', status: 'in_progress' });
+    // Steps 1 & 2: Check duplicates (dataset + pending queue) then Domain Rating (Web only)
+    const eligibility = await verifySubmissionDuplicatesAndDr(validatedLink, platform, stream, {
+      fetchImpl,
+      fallbackEntries: deps.fallbackEntries,
+      ahrefsApiKey: deps.ahrefsApiKey,
+      githubToken,
+      checkPendingIssues: Boolean(githubToken),
+    });
 
-    try {
-      const entries = await loadLaunchDbEntries({
-        fetchImpl,
-        fallbackEntries: deps.fallbackEntries,
-      });
-      const duplicate = findDuplicateDirectory(validatedLink, entries);
-      if (duplicate) {
-        stream.send({
-          type: 'error',
-          step: 'checking_duplicates',
-          errorCode: 'duplicate',
-          message: `This directory (${duplicate.name}) is already listed on LaunchDB.`,
-        });
-        stream.end();
-        return;
-      }
-
-      stream.send({ type: 'step', step: 'checking_duplicates', status: 'completed' });
-    } catch (err) {
-      console.error('Duplicate check error:', err?.message || err);
-      stream.send({
-        type: 'error',
-        step: 'checking_duplicates',
-        errorCode: 'duplicate_check_error',
-        message: 'Unable to check existing directories right now. Please try again shortly.',
-      });
+    if (!eligibility.ok) {
       stream.end();
       return;
     }
 
-    // Step 2: Domain Rating check (Web Directories only)
-    stream.send({ type: 'step', step: 'checking_dr', status: 'in_progress' });
-
-    if (platform !== 'web') {
-      stream.send({
-        type: 'step',
-        step: 'checking_dr',
-        status: 'skipped',
-        detail: 'Skipped',
-      });
-    } else {
-      try {
-        const drResult = await checkAhrefsFreeDomainRating(validatedLink, {
-          fetchImpl,
-          ahrefsApiKey: deps.ahrefsApiKey,
-        });
-        checkedDomainRating = drResult.domainRating;
-
-        if (!drResult.passes) {
-          stream.send({
-            type: 'error',
-            step: 'checking_dr',
-            errorCode: 'low_dr',
-            message: "This web directory's Domain Rating is too low to be listed on LaunchDB.",
-          });
-          stream.end();
-          return;
-        }
-
-        stream.send({
-          type: 'step',
-          step: 'checking_dr',
-          status: 'completed',
-          meta: { domainRating: drResult.domainRating },
-        });
-      } catch (err) {
-        console.error('DR check error:', err?.message || err);
-        const drErrorMessage =
-          err?.code === 'AHREFS_RATE_LIMITED'
-            ? 'Domain Rating check is busy right now. Please wait a moment and try again.'
-            : 'Unable to verify Domain Rating right now. Please try again shortly.';
-        stream.send({
-          type: 'error',
-          step: 'checking_dr',
-          errorCode: 'dr_error',
-          message: drErrorMessage,
-        });
-        stream.end();
-        return;
-      }
-    }
+    const checkedDomainRating = eligibility.domainRating;
 
     // Step 3: Analyze public website & generate 110-140 char description
     stream.send({ type: 'step', step: 'generating_description', status: 'in_progress' });
