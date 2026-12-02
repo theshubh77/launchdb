@@ -1,7 +1,31 @@
 {
-  "lastProcessedCommit": "29113c0e78a0c1af1e2528da0616aa411b52e9b1",
-  "updatedAt": "2026-12-01T15:21:29.281Z",
+  "lastProcessedCommit": "28af2a90c2a28519880a02ac5efe6872d585d1ac",
+  "updatedAt": "2026-12-02T08:11:24.580Z",
   "entries": [
+    {
+      "id": "2026-12-02-ai-description-generator-and-submission-validation",
+      "date": "2026-12-02",
+      "title": "AI Description Generator & Submission Validation",
+      "summary": "Launched the AI description generator modal along with robust submission validation, duplicate detection, and automated link checks.",
+      "categories": [
+        "feature",
+        "fix",
+        "improvement"
+      ],
+      "highlights": [
+        "Added an AI description generator modal with platform-specific openers and Tavily fallback support.",
+        "Implemented duplicate and domain rating checks in the directory submission flow.",
+        "Rejected unavailable links and improved grounding for AI-generated descriptions.",
+        "Hardened directory submission and link reporting application programming interfaces."
+      ],
+      "commits": [
+        "5a203d9",
+        "9c14ab6",
+        "3747bc3",
+        "9e92d03"
+      ],
+      "prNumber": 18
+    },
     {
       "id": "2026-12-01-changelog-launch",
       "date": "2026-12-01",
