@@ -262,6 +262,17 @@ function createGenerateDescriptionHandler(deps = {}) {
       stream.end();
     } catch (err) {
       console.error('Description generation failed:', err?.message || err);
+      if (err?.message === 'PUBLIC_SITE_UNREACHABLE') {
+        stream.send({
+          type: 'error',
+          step: 'generating_description',
+          errorCode: 'site_unreachable',
+          message:
+            'Could not visit that website to analyze it. Please make sure the link is live and publicly accessible, then try again.',
+        });
+        stream.end();
+        return;
+      }
       const genericError =
         err?.message === 'AI_HTTP_429'
           ? 'Something went wrong while generating the description. Please wait a moment and try again.'
