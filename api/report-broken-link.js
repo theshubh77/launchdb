@@ -1,162 +1,166 @@
-const { z } = require('zod');
+/* eslint-disable @typescript-eslint/no-require-imports */
+const {
+  LAUNCHDB_GITHUB_ISSUES_URL,
+  reportBrokenLinkRequestSchema,
+  extractClientIp,
+  consumeRateLimit,
+  applyApiSecurityHeaders,
+  parseJsonBody,
+  verifyTurnstileToken,
+  sanitizeIssuePlainText,
+  assertSafePublicUrl,
+  loadLaunchDbEntries,
+} = require('./_lib/directoryHelpers');
 
-const urlRegex = /^https?:\/\/(?:www\.)?(?!www\.)[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)$/i;
+function createReportBrokenLinkHandler(deps = {}) {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
 
-const reportBrokenLinkSchema = z.object({
-  directoryName: z.string().trim().min(1, "Please select a directory"),
-  reason: z.enum(["down_404", "submit_changed", "other"], {
-    message: "Invalid reason selected",
-  }),
-  otherDescription: z.string().trim().max(200, "Description must be 200 characters or less").optional(),
-  newSubmitLink: z.string().trim().optional().superRefine((val, ctx) => {
-    if (!val) return;
-    const lower = val.toLowerCase();
-    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "URL must start with http:// or https://"
-      });
-      return;
+  return async function handler(request, response) {
+    const { originAllowed } = applyApiSecurityHeaders(request, response, deps);
+
+    if (request.method === 'OPTIONS') {
+      return response.status(originAllowed ? 200 : 403).end();
     }
-    if (!urlRegex.test(val)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Please enter a valid URL format (e.g. https://example.com)"
+
+    if (!originAllowed) {
+      return response.status(403).json({ error: 'Forbidden origin' });
+    }
+
+    if (request.method !== 'POST') {
+      return response.status(405).json({ error: 'Method Not Allowed' });
+    }
+
+    const parsedBody = parseJsonBody(request.body);
+    if (parsedBody.__tooLarge) {
+      return response.status(413).json({ error: 'Request payload is too large.' });
+    }
+
+    const parseResult = reportBrokenLinkRequestSchema.safeParse(parsedBody);
+    if (!parseResult.success) {
+      const errorMessage = parseResult.error.issues[0]?.message || 'Validation failed';
+      return response.status(400).json({ error: errorMessage });
+    }
+
+    const {
+      directoryName,
+      reason,
+      otherDescription,
+      newSubmitLink,
+      turnstileToken,
+    } = parseResult.data;
+
+    const clientIp = extractClientIp(request);
+    const rateStatus = consumeRateLimit(clientIp, deps.now ? deps.now() : Date.now(), {
+      bucket: 'report',
+      maxPerMinute: 5,
+      maxPerHour: 15,
+    });
+    if (!rateStatus.allowed) {
+      response.setHeader('Retry-After', String(rateStatus.retryAfterSeconds));
+      return response.status(429).json({
+        error: 'Too many requests. Please wait a moment and try again.',
       });
     }
-  }),
-  turnstileToken: z.string().min(1, "Please complete the security check"),
-}).refine((data) => {
-  if (data.reason === "other" && (!data.otherDescription || data.otherDescription.trim() === "")) {
-    return false;
-  }
-  return true;
-}, {
-  message: "Please specify the other reason",
-  path: ["otherDescription"],
-});
 
-module.exports = async function handler(request, response) {
-  // CORS Headers
-  response.setHeader('Access-Control-Allow-Credentials', true);
-  response.setHeader('Access-Control-Allow-Origin', '*');
-  response.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  response.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+    const turnstileCheck = await verifyTurnstileToken(turnstileToken, clientIp, {
+      ...deps,
+      fetchImpl,
+    });
+    if (!turnstileCheck.ok) {
+      return response.status(turnstileCheck.status).json({ error: turnstileCheck.error });
+    }
 
-  // Handle OPTIONS request
-  if (request.method === 'OPTIONS') {
-    return response.status(200).end();
-  }
+    const githubToken = deps.githubToken ?? process.env.GITHUB_TOKEN?.trim();
+    if (!githubToken) {
+      return response.status(500).json({ error: 'Something went wrong. Please try again later.' });
+    }
 
-  if (request.method !== 'POST') {
-    return response.status(405).json({ error: 'Method Not Allowed' });
-  }
-
-  const parseResult = reportBrokenLinkSchema.safeParse(request.body);
-  if (!parseResult.success) {
-    const errorMessage = parseResult.error.issues[0]?.message || "Validation failed";
-    return response.status(400).json({ error: errorMessage });
-  }
-
-  const { directoryName, reason, otherDescription, newSubmitLink, turnstileToken } = parseResult.data;
-
-  // Verify Cloudflare Turnstile token
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
-  if (!turnstileSecret) {
-    return response.status(500).json({ error: 'Turnstile secret not configured on server' });
-  }
-
-  try {
-    const turnstileResponse = await fetch(
-      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          secret: turnstileSecret,
-          response: turnstileToken,
-        }),
+    // Ensure reported directoryName matches an actual LaunchDB entry
+    try {
+      const entries = await loadLaunchDbEntries({
+        fetchImpl,
+        fallbackEntries: deps.fallbackEntries,
+      });
+      const existsInDataset = entries.some(
+        (entry) => entry && typeof entry.name === 'string' && entry.name === directoryName
+      );
+      if (!existsInDataset) {
+        return response.status(400).json({ error: 'Please select a valid listed directory.' });
       }
-    );
-
-    const turnstileResult = await turnstileResponse.json();
-    if (!turnstileResult.success) {
-      return response.status(400).json({ error: 'Security check failed. Please try again.' });
+    } catch (err) {
+      console.error('Report dataset check error:', err?.message || err);
+      return response.status(500).json({ error: 'Something went wrong. Please try again later.' });
     }
-  } catch (error) {
-    console.error('Turnstile verification error:', error);
-    return response.status(500).json({ error: 'Internal server error during verification' });
-  }
 
-  const githubToken = process.env.GITHUB_TOKEN;
-  if (!githubToken) {
-    return response.status(500).json({ error: 'GitHub token not configured on server' });
-  }
+    if (newSubmitLink) {
+      try {
+        await assertSafePublicUrl(newSubmitLink, deps.lookupFn);
+      } catch {
+        return response.status(400).json({ error: 'Please enter a valid, live public website URL.' });
+      }
+    }
 
-  // Format reason label
-  let reasonLabel = "";
-  if (reason === "down_404") {
-    reasonLabel = "The website is down / returns a 404";
-  } else if (reason === "submit_changed") {
-    reasonLabel = "The submit link has changed";
-  } else {
-    reasonLabel = `Other (${otherDescription})`;
-  }
+    const safeDirName = sanitizeIssuePlainText(directoryName);
+    let reasonLabel = '';
+    if (reason === 'down_404') {
+      reasonLabel = 'The website is down / returns a 404';
+    } else if (reason === 'submit_changed') {
+      reasonLabel = 'The submit link has changed';
+    } else {
+      reasonLabel = `Other (${sanitizeIssuePlainText(otherDescription)})`;
+    }
 
-  const title = `[Broken Link | via LaunchDB]: ${directoryName}`;
-  const body = `> [!NOTE]
+    const title = `[Broken Link | via LaunchDB]: ${safeDirName}`;
+    const body = `> [!NOTE]
 > This issue was automatically created via the [LaunchDB](https://launchdb.vercel.app) report broken link form and was not created directly by @theshubh77.
 
 ### Which directory has a broken link?
-${directoryName}
+${safeDirName}
 
 ### What is wrong with the link?
 ${reasonLabel}
 
 ### New Submit Link
-${newSubmitLink || "Not provided"}`;
+${newSubmitLink || 'Not provided'}`;
 
-  try {
-    const apiResponse = await fetch(
-      'https://api.github.com/repos/theshubh77/awesome-saas-directories/issues',
-      {
+    try {
+      const apiResponse = await fetchImpl(LAUNCHDB_GITHUB_ISSUES_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(8000),
         headers: {
-          'Authorization': `token ${githubToken}`,
-          'Accept': 'application/vnd.github.v3+json',
+          Authorization: `token ${githubToken}`,
+          Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
-          'User-Agent': 'LaunchDB-Submit-Bot'
+          'User-Agent': 'LaunchDB-Submit-Bot',
         },
         body: JSON.stringify({
           title,
           body,
-          labels: ['bug', 'broken-link']
-        })
-      }
-    );
-
-    if (!apiResponse.ok) {
-      const errorText = await apiResponse.text();
-      console.error('GitHub API error:', errorText);
-      return response.status(apiResponse.status).json({ 
-        error: `Failed to create GitHub issue: ${apiResponse.statusText}`,
-        details: errorText 
+          labels: ['bug', 'broken-link'],
+        }),
       });
-    }
 
-    const issueData = await apiResponse.json();
-    return response.status(200).json({ 
-      success: true, 
-      issueUrl: issueData.html_url,
-      issueNumber: issueData.number
-    });
-  } catch (error) {
-    console.error('Error submitting to GitHub:', error);
-    return response.status(500).json({ error: 'Internal server error', details: error.message });
-  }
+      if (!apiResponse.ok) {
+        const errorText = await apiResponse.text();
+        console.error('GitHub API error:', apiResponse.status, errorText);
+        return response.status(502).json({
+          error: 'Unable to submit report right now. Please try again later.',
+        });
+      }
+
+      const issueData = await apiResponse.json();
+      return response.status(200).json({
+        success: true,
+        issueUrl: issueData.html_url,
+        issueNumber: issueData.number,
+      });
+    } catch (error) {
+      console.error('Error submitting report to GitHub:', error?.message || error);
+      return response.status(500).json({ error: 'Something went wrong. Please try again later.' });
+    }
+  };
 }
+
+const handler = createReportBrokenLinkHandler();
+module.exports = handler;
+module.exports.createReportBrokenLinkHandler = createReportBrokenLinkHandler;

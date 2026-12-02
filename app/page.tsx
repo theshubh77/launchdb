@@ -32,11 +32,24 @@ import {
 import DirectoryCard from "../components/DirectoryCard";
 import SiteNav from "../components/SiteNav";
 import SiteFooter from "../components/SiteFooter";
+import GenerateDescriptionModal, {
+  type RejectedLinkEntry,
+} from "../components/GenerateDescriptionModal";
+import VerificationStepper, {
+  createVerificationSteps,
+  createStepsForFailedStep,
+  findRejectedEntry,
+  getRejectionBlockKey,
+  type VerificationStepKey,
+  type VerificationStepState,
+  type StepStatus,
+} from "../components/VerificationStepper";
 import StarBorder from "../components/StarBorder";
 import GlareEffect from "../components/GlareEffect";
 import ClickSpark from "../components/ClickSpark";
 import fallbackData from "../public/launchdb-fallback.json";
-import { addUtmToUrl, removeUtmFromUrl } from "./utils/url";
+import { addUtmToUrl, removeUtmFromUrl, validateSubmissionUrl } from "./utils/url";
+import { readNdjsonStream } from "./utils/ndjson";
 import { useTheme } from "./utils/useTheme";
 import { useHeroScrollEffect } from "./utils/useHeroScrollEffect";
 import {
@@ -83,18 +96,19 @@ const getCookie = (name: string): string | null => {
   return null;
 };
 
-// URL regex with negative lookahead to prevent matching www as domain without secondary dot
-const urlRegex = /^https?:\/\/(?:www\.)?(?!www\.)[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{2,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&\/=]*)$/i;
+const SUBMIT_BLOCKING_ERRORS = new Set(["duplicate", "low_dr"]);
 
 const submitDirectorySchema = z.object({
   name: z.string()
     .trim()
     .min(1, "Directory name is required")
-    .max(30, "Directory name must be 30 characters or less"),
+    .max(30, "Directory name must be 30 characters or less")
+    .refine((val) => !/[\r\n\t]/.test(val), "Directory name must be a single line"),
   description: z.string()
     .trim()
     .min(1, "Description is required")
-    .max(140, "Description must be 140 characters or less"),
+    .max(140, "Description must be 140 characters or less")
+    .refine((val) => !/[\r\n\t]/.test(val), "Description must be a single line"),
   link: z.string()
     .trim()
     .min(1, "Submission link is required")
@@ -102,18 +116,11 @@ const submitDirectorySchema = z.object({
       const trimmed = val.trim();
       if (trimmed.length === 0) return; // Skip format validation if empty (handled by min(1))
 
-      const lower = trimmed.toLowerCase();
-      if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+      const errorMsg = validateSubmissionUrl(trimmed);
+      if (errorMsg) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "URL must start with http:// or https://"
-        });
-        return;
-      }
-      if (!urlRegex.test(trimmed)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Please enter a valid URL format (e.g. https://example.com)"
+          message: errorMsg
         });
       }
     }),
@@ -131,18 +138,11 @@ const reportBrokenLinkBaseSchema = z.object({
   otherDescription: z.string().trim().max(200, "Description must be 200 characters or less").optional(),
   newSubmitLink: z.string().trim().optional().superRefine((val, ctx) => {
     if (!val) return;
-    const lower = val.toLowerCase();
-    if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+    const errorMsg = validateSubmissionUrl(val);
+    if (errorMsg) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "URL must start with http:// or https://"
-      });
-      return;
-    }
-    if (!urlRegex.test(val)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Please enter a valid URL format (e.g. https://example.com)"
+        message: errorMsg
       });
     }
   }),
@@ -335,6 +335,8 @@ export default function Home() {
 
   // Submit Directory Modal State
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [rejectedAiLinks, setRejectedAiLinks] = useState<Record<string, RejectedLinkEntry>>({});
   
   // Form type: submit directory vs report broken link
   const [formType, setFormType] = useState<"submit" | "report">("submit");
@@ -362,6 +364,14 @@ export default function Home() {
     turnstile?: string 
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasSubmitVerificationStarted, setHasSubmitVerificationStarted] = useState(false);
+  const [submitVerificationSteps, setSubmitVerificationSteps] = useState<VerificationStepState[]>(
+    () => createVerificationSteps("submitting_directory")
+  );
+  const [submitStepperError, setSubmitStepperError] = useState<string | null>(null);
+  const submitAbortRef = useRef<AbortController | null>(null);
+  const submitSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitMountedRef = useRef(true);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [isTurnstileLoading, setIsTurnstileLoading] = useState(true);
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
@@ -375,6 +385,35 @@ export default function Home() {
     success: null,
     message: "",
   });
+
+  const currentSubmitRejectedMatch = useMemo(() => {
+    const trimmed = newDirLink.trim();
+    if (!trimmed) return null;
+    return findRejectedEntry(trimmed, rejectedAiLinks, SUBMIT_BLOCKING_ERRORS);
+  }, [newDirLink, rejectedAiLinks]);
+
+  const displayedSubmitSteps = useMemo(() => {
+    if (hasSubmitVerificationStarted) return submitVerificationSteps;
+    if (currentSubmitRejectedMatch) {
+      return createStepsForFailedStep("submitting_directory", currentSubmitRejectedMatch.step);
+    }
+    return createVerificationSteps("submitting_directory");
+  }, [hasSubmitVerificationStarted, submitVerificationSteps, currentSubmitRejectedMatch]);
+
+  const displayedSubmitShowStepper =
+    hasSubmitVerificationStarted || Boolean(currentSubmitRejectedMatch);
+  const displayedSubmitError = submitStepperError || currentSubmitRejectedMatch?.message || null;
+
+  useEffect(() => {
+    submitMountedRef.current = true;
+    return () => {
+      submitMountedRef.current = false;
+      submitAbortRef.current?.abort();
+      if (submitSuccessTimerRef.current) {
+        clearTimeout(submitSuccessTimerRef.current);
+      }
+    };
+  }, []);
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [dropdownSearch, setDropdownSearch] = useState("");
@@ -759,10 +798,35 @@ export default function Home() {
     return "web";
   };
 
+  const resetSubmitVerificationState = useCallback(() => {
+    submitAbortRef.current?.abort();
+    submitAbortRef.current = null;
+    if (submitSuccessTimerRef.current) {
+      clearTimeout(submitSuccessTimerRef.current);
+      submitSuccessTimerRef.current = null;
+    }
+    setHasSubmitVerificationStarted(false);
+    setSubmitVerificationSteps(createVerificationSteps("submitting_directory"));
+    setSubmitStepperError(null);
+  }, []);
+
+  const resetModalTurnstileWidget = useCallback(() => {
+    setTurnstileToken(null);
+    const turnstile = (window as { turnstile?: { reset?: (id: string) => void } }).turnstile;
+    if (turnstile && typeof turnstile.reset === "function" && turnstileWidgetIdRef.current) {
+      try {
+        turnstile.reset(turnstileWidgetIdRef.current);
+      } catch {
+        // Ignore reset failures if widget is unmounted
+      }
+    }
+  }, []);
+
   // Handle link change with auto platform detection and real-time URL validation
   const handleLinkChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setNewDirLink(value);
+    resetSubmitVerificationState();
     
     const detected = detectPlatformFromLink(value);
     setNewDirPlatform(detected);
@@ -813,6 +877,9 @@ export default function Home() {
   // Switch between Submit Directory and Report Broken Link forms
   const handleSwitchFormType = (type: "submit" | "report") => {
     setFormType(type);
+    setIsAiModalOpen(false);
+    setRejectedAiLinks({});
+    resetSubmitVerificationState();
     setFormErrors({});
     setSubmitStatus({ success: null, message: "" });
     setIsDropdownOpen(false);
@@ -881,63 +948,68 @@ export default function Home() {
 
     let userValidationError: string | null = null;
 
-    try {
-      const res = await fetch("/api/report-broken-link", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          directoryName,
-          reason,
-          otherDescription,
-          newSubmitLink,
-          turnstileToken: validatedToken,
-        }),
-      });
-
-      let data: any = {};
+      let didSucceed = false;
       try {
-        data = await res.json();
-      } catch (e) {
-        // Fallback for non-JSON responses
-      }
+        const res = await fetch("/api/report-broken-link", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            directoryName,
+            reason,
+            otherDescription,
+            newSubmitLink,
+            turnstileToken: validatedToken,
+          }),
+        });
 
-      if (!res.ok || !data.issueNumber || !data.issueUrl) {
-        if (res.status === 400 && data.error) {
-          userValidationError = data.error;
+        let data: { error?: string; issueUrl?: string; issueNumber?: number } = {};
+        try {
+          data = await res.json();
+        } catch {
+          // Fallback for non-JSON responses
         }
-        throw new Error(userValidationError || "Something went wrong. Please try again later.");
+
+        if (!res.ok || !data.issueNumber || !data.issueUrl) {
+          if ((res.status === 400 || res.status === 403 || res.status === 429) && data.error) {
+            userValidationError = data.error;
+          }
+          throw new Error(userValidationError || "Something went wrong. Please try again later.");
+        }
+
+        didSucceed = true;
+        setSubmitStatus({
+          success: true,
+          message: "Your report has been submitted successfully!",
+          issueUrl: data.issueUrl,
+          issueNumber: data.issueNumber,
+        });
+
+        // Clear inputs
+        setReportDirName("");
+        setReportReason("down_404");
+        setReportOtherText("");
+        setReportNewLink("");
+        setFormErrors({});
+      } catch (err) {
+        console.error("Report error:", err);
+        const displayMessage = userValidationError || "Something went wrong. Please try again later.";
+        setSubmitStatus({
+          success: false,
+          message: displayMessage,
+        });
+      } finally {
+        setIsSubmitting(false);
+        if (!didSucceed) {
+          resetModalTurnstileWidget();
+        }
       }
-
-      setSubmitStatus({
-        success: true,
-        message: "Your report has been submitted successfully!",
-        issueUrl: data.issueUrl,
-        issueNumber: data.issueNumber,
-      });
-
-      // Clear inputs
-      setReportDirName("");
-      setReportReason("down_404");
-      setReportOtherText("");
-      setReportNewLink("");
-      setFormErrors({});
-
-    } catch (err: any) {
-      console.error("Report error:", err);
-      const displayMessage = userValidationError || "Something went wrong. Please try again later.";
-      setSubmitStatus({
-        success: false,
-        message: displayMessage,
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+    };
 
   // Reset form status to submit/report another
   const handleResetForm = () => {
+    resetSubmitVerificationState();
     setSubmitStatus({ success: null, message: "" });
     setTurnstileToken(null);
     setIsTurnstileLoading(true);
@@ -945,6 +1017,9 @@ export default function Home() {
 
   // Handle modal close
   const handleCloseModal = () => {
+    setIsAiModalOpen(false);
+    setRejectedAiLinks({});
+    resetSubmitVerificationState();
     setIsSubmitModalOpen(false);
     setFormType("submit");
     setIsDropdownOpen(false);
@@ -1219,7 +1294,7 @@ export default function Home() {
   // Form submit handler
   const handleSubmitDirectory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || currentSubmitRejectedMatch) return;
 
     const result = submitDirectorySchema.safeParse({
       name: newDirName,
@@ -1240,12 +1315,36 @@ export default function Home() {
       return;
     }
 
-    const { name: validatedName, description: validatedDesc, link: validatedLink, platform: validatedPlatform, turnstileToken: validatedToken } = result.data;
+    const {
+      name: validatedName,
+      description: validatedDesc,
+      link: validatedLink,
+      platform: validatedPlatform,
+      turnstileToken: validatedToken,
+    } = result.data;
 
-    setIsSubmitting(true);
+    setFormErrors({});
     setSubmitStatus({ success: null, message: "" });
+    setSubmitStepperError(null);
+    setSubmitVerificationSteps(createVerificationSteps("submitting_directory"));
+    setHasSubmitVerificationStarted(true);
+    setIsSubmitting(true);
 
-    let userValidationError: string | null = null;
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+
+    interface SubmitStreamEvent {
+      type: "step" | "error" | "success";
+      step?: VerificationStepKey;
+      status?: StepStatus;
+      errorCode?: string;
+      message?: string;
+      issueUrl?: string;
+      issueNumber?: number;
+    }
+
+    let completedSuccess: { issueUrl: string; issueNumber: number } | null = null;
+    let receivedError = false;
 
     try {
       const res = await fetch("/api/submit-directory", {
@@ -1253,6 +1352,7 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json",
         },
+        signal: controller.signal,
         body: JSON.stringify({
           name: validatedName,
           description: validatedDesc,
@@ -1262,47 +1362,115 @@ export default function Home() {
         }),
       });
 
-      let data: any = {};
-      try {
-        data = await res.json();
-      } catch (e) {
-        // Fallback for non-JSON responses
-      }
-
-      if (!res.ok || !data.issueNumber || !data.issueUrl) {
-        if (res.status === 400 && data.error) {
-          userValidationError = data.error;
+      if (!res.ok) {
+        let data: { error?: string } = {};
+        try {
+          data = await res.json();
+        } catch {
+          // Ignore non-JSON error responses
         }
-        throw new Error(userValidationError || "Something went wrong. Please try again later.");
+        setHasSubmitVerificationStarted(false);
+        setSubmitStepperError(data.error || "Something went wrong. Please try again later.");
+        return;
       }
 
-      setSubmitStatus({
-        success: true,
-        message: "Your submission has been created successfully!",
-        issueUrl: data.issueUrl,
-        issueNumber: data.issueNumber,
+      const streamed = await readNdjsonStream<SubmitStreamEvent>(res, (event) => {
+        if (event.type === "step" && event.step && event.status) {
+          const targetStep = event.step;
+          const targetStatus = event.status;
+          setSubmitVerificationSteps((prev) =>
+            prev.map((item) => (item.key === targetStep ? { ...item, status: targetStatus } : item))
+          );
+          return;
+        }
+
+        if (event.type === "error") {
+          receivedError = true;
+          const failedStep: VerificationStepKey = event.step ?? "submitting_directory";
+          const displayError =
+            event.message || "Something went wrong. Please try again later.";
+          setSubmitVerificationSteps((prev) =>
+            prev.map((item) => (item.key === failedStep ? { ...item, status: "error" } : item))
+          );
+          setSubmitStepperError(displayError);
+
+          if (event.errorCode === "duplicate" || event.errorCode === "low_dr") {
+            const blockKey = getRejectionBlockKey(validatedLink, event.errorCode);
+            if (blockKey) {
+              setRejectedAiLinks((prev) => ({
+                ...prev,
+                [blockKey]: {
+                  step: failedStep,
+                  errorCode: event.errorCode,
+                  message: displayError,
+                },
+              }));
+            }
+          }
+          return;
+        }
+
+        if (event.type === "success" && event.issueNumber && event.issueUrl) {
+          completedSuccess = {
+            issueNumber: event.issueNumber,
+            issueUrl: event.issueUrl,
+          };
+          setSubmitVerificationSteps((prev) =>
+            prev.map((item) =>
+              item.key === "submitting_directory" ? { ...item, status: "completed" } : item
+            )
+          );
+        }
       });
 
-      // Clear inputs
-      setNewDirName("");
-      setNewDirDesc("");
-      setNewDirLink("");
-      setNewDirPlatform("web");
-      setIsPlatformManuallySelected(false);
-      setFormErrors({});
+      if (completedSuccess) {
+        const finalIssue = completedSuccess as { issueUrl: string; issueNumber: number };
+        submitSuccessTimerRef.current = setTimeout(() => {
+          if (!submitMountedRef.current) return;
+          setSubmitStatus({
+            success: true,
+            message: "Your submission has been created successfully!",
+            issueUrl: finalIssue.issueUrl,
+            issueNumber: finalIssue.issueNumber,
+          });
+          setNewDirName("");
+          setNewDirDesc("");
+          setNewDirLink("");
+          setNewDirPlatform("web");
+          setIsPlatformManuallySelected(false);
+          setFormErrors({});
+          setHasSubmitVerificationStarted(false);
+          setSubmitVerificationSteps(createVerificationSteps("submitting_directory"));
+          setSubmitStepperError(null);
+          setIsSubmitting(false);
+        }, 350);
+        return;
+      }
 
-    } catch (err: any) {
+      if (!streamed || !receivedError) {
+        setSubmitVerificationSteps((prev) =>
+          prev.map((item) =>
+            item.status === "in_progress" ? { ...item, status: "error" } : item
+          )
+        );
+        setSubmitStepperError("Something went wrong. Please try again later.");
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       console.error("Submission error:", err);
-      
-      // Show validation errors to the user, but mask system/config/network errors
-      const displayMessage = userValidationError || "Something went wrong. Please try again later.";
-
-      setSubmitStatus({
-        success: false,
-        message: displayMessage,
-      });
+      setSubmitVerificationSteps((prev) =>
+        prev.map((item) =>
+          item.status === "in_progress" ? { ...item, status: "error" } : item
+        )
+      );
+      setSubmitStepperError("Something went wrong. Please try again later.");
     } finally {
-      setIsSubmitting(false);
+      if (submitMountedRef.current && !completedSuccess) {
+        setIsSubmitting(false);
+        resetModalTurnstileWidget();
+      }
     }
   };
 
@@ -2230,6 +2398,7 @@ export default function Home() {
                       }}
                       className={`form-input ${formErrors.name ? "input-error" : ""} ${isPlaceholderFaded ? "placeholder-fade" : ""}`}
                       maxLength={30}
+                      disabled={isSubmitting}
                       required
                     />
                     {formErrors.name && <span className="error-message">{formErrors.name}</span>}
@@ -2254,18 +2423,19 @@ export default function Home() {
                         className={`form-textarea ${formErrors.description ? "input-error" : ""} ${isPlaceholderFaded ? "placeholder-fade" : ""}`}
                         maxLength={140}
                         rows={3}
+                        disabled={isSubmitting}
                         required
                       />
-                      <a
-                        href="https://chatgpt.com/g/g-6a29a058bee48191992f916ff68cb066-launchdb-description-generator"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => setIsAiModalOpen(true)}
                         className="description-ai-btn"
                         title="Generate with AI"
                         aria-label="Generate with AI"
+                        disabled={isSubmitting}
                       >
                         <Sparkle size={16} weight="fill" />
-                      </a>
+                      </button>
                     </div>
                     {formErrors.description && <span className="error-message">{formErrors.description}</span>}
                   </div>
@@ -2279,6 +2449,7 @@ export default function Home() {
                       value={newDirLink}
                       onChange={handleLinkChange}
                       className={`form-input ${formErrors.link ? "input-error" : ""} ${isPlaceholderFaded ? "placeholder-fade" : ""}`}
+                      disabled={isSubmitting}
                       required
                     />
                     {formErrors.link && <span className="error-message">{formErrors.link}</span>}
@@ -2291,7 +2462,7 @@ export default function Home() {
                         type="button"
                         onClick={() => handlePlatformSelect("web")}
                         className={`platform-select-chip web ${newDirPlatform === "web" ? "active" : ""}`}
-                        disabled={newDirLink.trim() !== ""}
+                        disabled={isSubmitting || newDirLink.trim() !== ""}
                       >
                         <Globe size={14} weight="bold" />
                         <span>Web Directory</span>
@@ -2300,7 +2471,7 @@ export default function Home() {
                         type="button"
                         onClick={() => handlePlatformSelect("reddit")}
                         className={`platform-select-chip reddit ${newDirPlatform === "reddit" ? "active" : ""}`}
-                        disabled={newDirLink.trim() !== ""}
+                        disabled={isSubmitting || newDirLink.trim() !== ""}
                       >
                         <RedditLogo size={14} weight="fill" />
                         <span>Reddit</span>
@@ -2309,7 +2480,7 @@ export default function Home() {
                         type="button"
                         onClick={() => handlePlatformSelect("x")}
                         className={`platform-select-chip x ${newDirPlatform === "x" ? "active" : ""}`}
-                        disabled={newDirLink.trim() !== ""}
+                        disabled={isSubmitting || newDirLink.trim() !== ""}
                       >
                         <XLogo size={14} weight="bold" />
                         <span>X (Twitter)</span>
@@ -2318,7 +2489,7 @@ export default function Home() {
                         type="button"
                         onClick={() => handlePlatformSelect("facebook")}
                         className={`platform-select-chip facebook ${newDirPlatform === "facebook" ? "active" : ""}`}
-                        disabled={newDirLink.trim() !== ""}
+                        disabled={isSubmitting || newDirLink.trim() !== ""}
                       >
                         <FacebookLogo size={14} weight="fill" />
                         <span>Facebook</span>
@@ -2327,13 +2498,19 @@ export default function Home() {
                         type="button"
                         onClick={() => handlePlatformSelect("github")}
                         className={`platform-select-chip github ${newDirPlatform === "github" ? "active" : ""}`}
-                        disabled={newDirLink.trim() !== ""}
+                        disabled={isSubmitting || newDirLink.trim() !== ""}
                       >
                         <GithubLogo size={14} weight="fill" />
                         <span>GitHub</span>
                       </button>
                     </div>
                   </div>
+
+                  <VerificationStepper
+                    steps={displayedSubmitSteps}
+                    showStepper={displayedSubmitShowStepper}
+                    errorMessage={displayedSubmitError}
+                  />
                 </>
               ) : (
                 <>
@@ -2527,7 +2704,15 @@ export default function Home() {
                 </span>
               )}
 
-              <button type="submit" className="modal-submit-btn" disabled={isSubmitting || !turnstileToken}>
+              <button
+                type="submit"
+                className="modal-submit-btn"
+                disabled={
+                  isSubmitting ||
+                  !turnstileToken ||
+                  (formType === "submit" && Boolean(currentSubmitRejectedMatch))
+                }
+              >
                 {isSubmitting ? (
                   <>
                     <Spinner size={16} className="animate-spin" style={{ marginRight: "0.5rem" }} />
@@ -2578,6 +2763,32 @@ export default function Home() {
           )}
           </div>
         </div>
+      )}
+
+      {isSubmitModalOpen && isAiModalOpen && (
+        <GenerateDescriptionModal
+          initialLink={newDirLink}
+          linkPlaceholder={`e.g. ${hintData[currentHintIndex]?.link || "https://example.com"}`}
+          isPlaceholderFaded={isPlaceholderFaded}
+          theme={theme}
+          rejectedLinks={rejectedAiLinks}
+          onRecordRejection={(blockKey, entry) =>
+            setRejectedAiLinks((prev) => ({ ...prev, [blockKey]: entry }))
+          }
+          onClose={() => setIsAiModalOpen(false)}
+          onApplyGenerated={({ description, link, platform }) => {
+            resetSubmitVerificationState();
+            setNewDirDesc(description);
+            setNewDirLink(link);
+            setNewDirPlatform(platform);
+            setFormErrors((prev) => ({
+              ...prev,
+              description: undefined,
+              link: undefined,
+            }));
+            setIsAiModalOpen(false);
+          }}
+        />
       )}
 
       {/* Promo Popup Card */}

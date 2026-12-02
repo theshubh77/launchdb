@@ -11,7 +11,12 @@ launchdb/
 ├── .github/workflows/
 │   ├── update-changelog.yml # Changelog generator (main code push, 02:17 UTC cron, workflow_dispatch)
 │   └── update-counts.yml    # Daily directory counts & fallback JSON sync
-├── api/                     # Serverless API endpoints (report-broken-link.js, submit-directory.js)
+├── api/                     # Vercel serverless API endpoints & shared backend helpers
+│   ├── _lib/
+│   │   └── directoryHelpers.js # Shared validation, SSRF, duplicate/DR, Turnstile, rate limit, Tavily/Gemini helpers
+│   ├── generate-description.js # NDJSON streaming AI description generator endpoint
+│   ├── report-broken-link.js   # Hardened broken-link GitHub issue reporting endpoint
+│   └── submit-directory.js     # NDJSON streaming duplicate + DR verifier & GitHub issue submission endpoint
 ├── app/
 │   ├── changelog/
 │   │   ├── layout.tsx       # Static metadata, canonical, OG/Twitter tags for /changelog
@@ -19,19 +24,22 @@ launchdb/
 │   ├── utils/
 │   │   ├── changelog.ts     # Taxonomy, formatting, category counts/filtering & freshness guard
 │   │   ├── directory.ts     # Directory platform classification & helpers
-│   │   ├── url.ts           # URL & UTM helpers
+│   │   ├── ndjson.ts        # Shared client NDJSON stream reader for verification steppers
+│   │   ├── url.ts           # URL validation, canonical identity keys, platform detection & UTM helpers
 │   │   ├── useHeroScrollEffect.ts # Shared hero blur/fade scroll & back-to-top hook
 │   │   └── useTheme.ts      # Shared light/dark theme hook via useSyncExternalStore
 │   ├── globals.css          # Core Vanilla CSS design system and components styling
 │   ├── layout.tsx           # Root layout, Google Fonts config, and global SEO meta
 │   ├── not-found.tsx        # Root fallback redirect
-│   ├── page.tsx             # Main directory page (search, filters, cards grid, FAQ, JSON-LD)
+│   ├── page.tsx             # Main directory page (search, filters, cards grid, modals, FAQ, JSON-LD)
 │   ├── robots.ts            # Robots metadata route
 │   └── sitemap.ts           # Static sitemap outputting / and /changelog
 ├── components/
 │   ├── DirectoryCard.tsx    # Reusable card component displaying favicons and platform badges
+│   ├── GenerateDescriptionModal.tsx # AI description generator modal with Turnstile & stepper UI
 │   ├── SiteFooter.tsx       # Shared footer (spotlight badges, author tooltip, socials, disclosure)
-│   └── SiteNav.tsx          # Shared sticky navbar (context-aware Changelog icon / Browse CTA, GitHub, theme)
+│   ├── SiteNav.tsx          # Shared sticky navbar (context-aware Changelog icon / Browse CTA, GitHub, theme)
+│   └── VerificationStepper.tsx # Shared horizontal stepper for AI generation & directory submission
 ├── public/
 │   ├── changelog.json       # Bundled AI-generated changelog timeline & lastProcessedCommit watermark
 │   └── launchdb-fallback.json # Snapshot copy of the directory JSON source of truth
@@ -63,6 +71,14 @@ launchdb/
   - Uses free Google Gemini API (`GEMINI_API_KEY` secret -> `gemini-2.5-flash` via Google's OpenAI-compatible endpoint; also supports `GROQ_API_KEY`, `OPENAI_API_KEY`, or custom `CHANGELOG_AI_KEY`) and falls back automatically to deterministic commit/PR summarization when no AI key is configured or when a transient AI failure occurs (`CHANGELOG_ALLOW_FALLBACK=true`).
   - Filters out automated commits (`github-actions[bot]`, `dependabot[bot]`, `[skip ci]`, `chore: update ...`) and non-product files (`README.md`, `DESIGN.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE`, `.gitignore`, `.github/workflows/*`, `public/changelog.json`, `public/launchdb-fallback.json`).
   - Enforces **strictly 1 card per calendar date** (`mergeChangelogEntries`, preserving anchor `id` while merging categories, commits, PR numbers, and deduplicated highlights), passes existing same-day card context to Gemini with highlight rescue if bullets are omitted, enforces past-tense changelog copy in both AI prompts and fallback verb mapping, validates AI JSON against real SHAs/PRs/calendar dates/non-JSON replies, and supports `--dry-run` / `--from <sha>` locally.
+
+### Submission Verification, AI Description Generator & API Security
+- **Shared Stepper & Streaming UX** ([VerificationStepper.tsx](components/VerificationStepper.tsx), [ndjson.ts](app/utils/ndjson.ts)): Both [GenerateDescriptionModal.tsx](components/GenerateDescriptionModal.tsx) and the Submit Directory modal in [page.tsx](app/page.tsx) stream NDJSON verification updates (`checking_duplicates` → `checking_dr` → `generating_description` / `submitting_directory`) and share `duplicate` / `low_dr` blocked-link state until the submitted link changes. Turnstile widgets reset automatically on failures since tokens are single-use.
+- **Submission & Report Integrity** ([directoryHelpers.js](api/_lib/directoryHelpers.js), [submit-directory.js](api/submit-directory.js), [report-broken-link.js](api/report-broken-link.js), [generate-description.js](api/generate-description.js)):
+  - **Duplicate & DR Gating**: Both `/api/generate-description` and `/api/submit-directory` check live/fallback dataset entries AND open `[New Directory | via LaunchDB]:` GitHub issues before running the Ahrefs free Domain Rating check (`DR > 5` on `web` directories; skipped for social/GitHub platforms). GitHub issues are only created after both checks pass.
+  - **Anti-Abuse Controls**: All 3 endpoints enforce strict `Origin` allowlisting (`applyApiSecurityHeaders` + `ALLOWED_ORIGIN`), `32 KB` JSON body limits, scoped per-IP sliding-window rate limiting using trusted reverse-proxy headers (`extractClientIp`, `consumeRateLimit`), single-use Cloudflare Turnstile verification with hostname checks (`verifyTurnstileToken`), URL/SSRF private-IP & DNS blocking (`assertSafePublicUrl`), server-derived platform enforcement (blocking spoofed non-`web` platform DR bypasses), listed-directory checks on broken-link reports, and single-line Markdown/`@mention` sanitization (`sanitizeIssuePlainText`). Never expose secret thresholds, raw upstream errors, or AI/scraping vendor names in public UI responses.
+  - **AI Scraping & Prompt Rules**: `fetchWebsiteAnalysis` tries SSRF-safe direct HTML/meta fetch first (`0` Tavily credits), rejects explicit `404`/`410`/`451`, soft-404, parked, and bare shell pages without homepage/Tavily fallback, and falls back to strictly URL-matched Tavily Search/Extract only for `reddit`, `x`, `facebook`, or blocked/SPA `web` pages. `generateStrictDescription` enforces `110–140` character factual sentences (`A ` / `The ` default, or required community openers for `reddit`, `facebook`, and `x`; `github` excluded).
+  - **Server Env Vars**: `TURNSTILE_SECRET_KEY`, `GITHUB_TOKEN`, `AHREFS_API_KEY`, `GEMINI_API_KEY`, optional `TAVILY_API_KEY`, optional `ALLOWED_ORIGIN`.
 
 ### Styling Guidelines (Vanilla CSS)
 - **Do NOT install Tailwind CSS** or write Tailwind class names unless explicitly requested. All styling must reside inside [globals.css](app/globals.css).

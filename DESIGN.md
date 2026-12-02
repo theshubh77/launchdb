@@ -60,6 +60,7 @@ The application is structured into the following semantic blocks:
 4. **Directory Grid**: Multi-column responsive cards grid displaying [DirectoryCard](components/DirectoryCard.tsx) elements.
 5. **Changelog Timeline (`/changelog`)**: Filterable vertical release timeline (`All Updates`, `Features`, `Improvements`, `Fixes` synced via `?category=`), neutral `var(--border-hover)` rail fading at the final entry, stacked sticky category icons for multi-type milestones, multi-PR badges (`prNumber` / `prNumbers`), mobile hero `Browse Directories` action, and single-card-per-date automated Gemini AI + fallback summaries triggered on `main` pushes, off-peak cron, and manual dispatch ([public/changelog.json](public/changelog.json)).
 6. **FAQ Section**: Simple card questions & answers providing critical context for visitors and scrapers.
+7. **Submission, Report & AI Modals**: Submit Directory, Report Broken Link ([page.tsx](app/page.tsx)), and [GenerateDescriptionModal](components/GenerateDescriptionModal.tsx) share the icons-only horizontal [VerificationStepper](components/VerificationStepper.tsx) (`checking_duplicates` → `checking_dr` → `generating_description` / `submitting_directory`), animated hint placeholders, Cloudflare Turnstile checks, and session blocked-link persistence across equivalent URLs.
 
 ---
 
