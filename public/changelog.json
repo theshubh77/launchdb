@@ -1,22 +1,25 @@
 {
-  "lastProcessedCommit": "472135d97524c96060af9ef25567c65bcce038a0",
-  "updatedAt": "2026-12-14T07:55:46.678Z",
+  "lastProcessedCommit": "2a8052e4f4a1a5c003e8757fec797bc5aeee697d",
+  "updatedAt": "2026-12-14T08:07:09.700Z",
   "entries": [
     {
       "id": "2026-12-14-ai-directory-naming",
       "date": "2026-12-14",
       "title": "AI Directory Naming & Broadened Reddit Matching",
-      "summary": "Added automated directory naming using artificial intelligence and expanded Reddit matching capabilities.",
+      "summary": "Added automated directory naming using artificial intelligence, enforced platform prefixes, and expanded Reddit matching capabilities.",
       "categories": [
         "feature",
-        "improvement"
+        "improvement",
+        "fix"
       ],
       "highlights": [
         "Added automated directory name generation powered by artificial intelligence.",
+        "Enforced platform prefixes in generated directory names to improve web ranking.",
         "Expanded Reddit matching logic to improve result relevance."
       ],
       "commits": [
-        "472135d"
+        "472135d",
+        "2a8052e"
       ]
     },
     {
