@@ -1,7 +1,22 @@
 {
-  "lastProcessedCommit": "2a8052e4f4a1a5c003e8757fec797bc5aeee697d",
-  "updatedAt": "2026-12-14T08:07:09.700Z",
+  "lastProcessedCommit": "088613019388fd88c84b4fd71571e0d755cebf75",
+  "updatedAt": "2026-12-14T18:56:58.222Z",
   "entries": [
+    {
+      "id": "2026-12-15-dynamic-og-image",
+      "date": "2026-12-15",
+      "title": "Dynamic Social Share Images",
+      "summary": "Added a dynamic Open Graph image endpoint to generate custom 1200x630 hero SVG preview graphics for shared links.",
+      "categories": [
+        "feature"
+      ],
+      "highlights": [
+        "Added a dynamic Open Graph image endpoint to generate customized social preview graphics."
+      ],
+      "commits": [
+        "0886130"
+      ]
+    },
     {
       "id": "2026-12-14-ai-directory-naming",
       "date": "2026-12-14",
