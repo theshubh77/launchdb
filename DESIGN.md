@@ -83,7 +83,7 @@ To prevent initial render slowdowns for 120+ DOM elements, the cards grid displa
 
 ## 5. SEO, AIO, AEO, and GEO Optimizations
 
-- **Search Engine Optimization (SEO)**: Traditional tags (title, descriptions, open-graph metadata) are placed in [layout.tsx](app/layout.tsx) and [app/changelog/layout.tsx](app/changelog/layout.tsx), with both routes registered in [sitemap.ts](app/sitemap.ts). High-performance static exports maximize Google Core Web Vitals score.
+- **Search Engine Optimization (SEO)**: Traditional tags, canonical links, and shared dynamic `1200×630` Open Graph / Twitter card image helpers ([og.ts](app/utils/og.ts) pointing to `/api/og`) are placed in [layout.tsx](app/layout.tsx) and [app/changelog/layout.tsx](app/changelog/layout.tsx), with both routes and their `/api/og` image URLs registered in [sitemap.ts](app/sitemap.ts). High-performance static exports maximize Google Core Web Vitals score.
 - **Artificial Intelligence Optimization (AIO)**: Semantic HTML tags (`<header>`, `<main>`, `<section>`, `<article>`) and descriptive `aria-` labels ensure AI crawlers (like GPTBot, OAI-SearchBot) can read and index the listings perfectly.
 - **Answer Engine Optimization (AEO)**: A dedicated QA FAQ section answers direct search queries ("What is LaunchDB?", "Why submit SaaS to directories?") that answer engines pull directly for snippets.
-- **Generative Engine Optimization (GEO)**: Structured JSON-LD schemas (`WebSite`, `WebApplication`, `Person`, `FAQPage`, `ItemList` on `/` and connected `WebPage` + `ItemList` on `/changelog`) map directories, FAQs, and product releases in machine-readable form for LLMs.
+- **Generative Engine Optimization (GEO)**: Structured JSON-LD schemas (`ImageObject`, `WebSite`, `WebApplication`, `Person`, `FAQPage`, `ItemList` on `/` and connected `ImageObject`, `WebPage`, `ItemList` on `/changelog`) map directories, FAQs, product releases, and the dynamic `/api/og` card in machine-readable form for LLMs.

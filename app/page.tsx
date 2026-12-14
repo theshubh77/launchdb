@@ -1568,11 +1568,24 @@ export default function Home() {
       "@context": "https://schema.org",
       "@graph": [
         {
+          "@type": "ImageObject",
+          "@id": "https://launchdb.vercel.app/#og-image",
+          "url": "https://launchdb.vercel.app/api/og",
+          "contentUrl": "https://launchdb.vercel.app/api/og",
+          "width": 1200,
+          "height": 630,
+          "encodingFormat": "image/png",
+          "caption": `LaunchDB - ${formattedCount} SaaS directories & launchpads`
+        },
+        {
           "@type": "WebSite",
           "@id": "https://launchdb.vercel.app/#website",
           "url": "https://launchdb.vercel.app/",
           "name": "LaunchDB",
           "description": `Find the best SaaS directories and product launchpads to launch your SaaS, build SEO backlinks, and reach early adopters. Discover ${formattedCount} platforms.`,
+          "image": {
+            "@id": "https://launchdb.vercel.app/#og-image"
+          },
           "publisher": {
             "@id": "https://launchdb.vercel.app/#person"
           },
@@ -1588,6 +1601,13 @@ export default function Home() {
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "All",
           "browserRequirements": "Requires JavaScript. Requires HTML5.",
+          "isAccessibleForFree": true,
+          "image": {
+            "@id": "https://launchdb.vercel.app/#og-image"
+          },
+          "screenshot": {
+            "@id": "https://launchdb.vercel.app/#og-image"
+          },
           "author": {
             "@id": "https://launchdb.vercel.app/#person"
           },

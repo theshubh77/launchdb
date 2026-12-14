@@ -24,6 +24,9 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://launchdb.vercel.app"),
+  alternates: {
+    canonical: "/",
+  },
   title: `LaunchDB - ${formattedCount} SaaS Directories & Product Launchpads`,
   description: `Submit your SaaS to the best ${formattedCount} directories, find early adopters, and build high-quality SEO backlinks. Real-time community-driven database of product launchpads.`,
   keywords: ["SaaS directories", "SaaS launch", "product launchpads", "indie hackers", "startup submit", "SEO backlinks", "get early users", "submit startup", "LaunchDB", "Shubham Bhamare", "theshubh77"],

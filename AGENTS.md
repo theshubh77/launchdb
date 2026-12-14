@@ -12,9 +12,14 @@ launchdb/
 │   ├── update-changelog.yml # Changelog generator (main code push, 02:17 UTC cron, workflow_dispatch)
 │   └── update-counts.yml    # Daily directory counts & fallback JSON sync
 ├── api/                     # Vercel serverless API endpoints & shared backend helpers
+│   ├── _fonts/              # Bundled static Outfit & Bricolage Grotesque TTFs for /api/og
 │   ├── _lib/
-│   │   └── directoryHelpers.js # Shared validation, SSRF, duplicate/DR, Turnstile, rate limit, Tavily/Gemini helpers
-│   ├── generate-description.js # NDJSON streaming AI description generator endpoint
+│   │   ├── directoryHelpers.js # Shared validation, SSRF, duplicate/DR, Turnstile, rate limit, Tavily/Gemini helpers
+│   │   └── ogHeroSvg.js     # Hero OG SVG template injector & live directory count resolver
+│   ├── _templates/
+│   │   └── og-image.svg     # Canonical 1200x630 dark-mode Lavender hero SVG template
+│   ├── generate-description.js # NDJSON streaming AI description & directory name generator endpoint
+│   ├── og.js                # Dynamic 1200x630 PNG & SVG Open Graph image generator endpoint
 │   ├── report-broken-link.js   # Hardened broken-link GitHub issue reporting endpoint
 │   └── submit-directory.js     # NDJSON streaming duplicate + DR verifier & GitHub issue submission endpoint
 ├── app/
@@ -25,6 +30,7 @@ launchdb/
 │   │   ├── changelog.ts     # Taxonomy, formatting, category counts/filtering & freshness guard
 │   │   ├── directory.ts     # Directory platform classification & helpers
 │   │   ├── ndjson.ts        # Shared client NDJSON stream reader for verification steppers
+│   │   ├── og.ts            # Shared directory count formatter & /api/og Open Graph image metadata
 │   │   ├── url.ts           # URL validation, canonical identity keys, platform detection & UTM helpers
 │   │   ├── useHeroScrollEffect.ts # Shared hero blur/fade scroll & back-to-top hook
 │   │   └── useTheme.ts      # Shared light/dark theme hook via useSyncExternalStore
@@ -76,8 +82,9 @@ launchdb/
 - **Shared Stepper & Streaming UX** ([VerificationStepper.tsx](components/VerificationStepper.tsx), [ndjson.ts](app/utils/ndjson.ts)): Both [GenerateDescriptionModal.tsx](components/GenerateDescriptionModal.tsx) and the Submit Directory modal in [page.tsx](app/page.tsx) stream NDJSON verification updates (`checking_duplicates` → `checking_dr` → `generating_description` / `submitting_directory`) and share `duplicate` / `low_dr` blocked-link state until the submitted link changes. Turnstile widgets reset automatically on failures since tokens are single-use.
 - **Submission & Report Integrity** ([directoryHelpers.js](api/_lib/directoryHelpers.js), [submit-directory.js](api/submit-directory.js), [report-broken-link.js](api/report-broken-link.js), [generate-description.js](api/generate-description.js)):
   - **Duplicate & DR Gating**: Both `/api/generate-description` and `/api/submit-directory` check live/fallback dataset entries AND open `[New Directory | via LaunchDB]:` GitHub issues before running the Ahrefs free Domain Rating check (`DR > 5` on `web` directories; skipped for social/GitHub platforms). GitHub issues are only created after both checks pass.
-  - **Anti-Abuse Controls**: All 3 endpoints enforce strict `Origin` allowlisting (`applyApiSecurityHeaders` + `ALLOWED_ORIGIN`), `32 KB` JSON body limits, scoped per-IP sliding-window rate limiting using trusted reverse-proxy headers (`extractClientIp`, `consumeRateLimit`), single-use Cloudflare Turnstile verification with hostname checks (`verifyTurnstileToken`), URL/SSRF private-IP & DNS blocking (`assertSafePublicUrl`), server-derived platform enforcement (blocking spoofed non-`web` platform DR bypasses), listed-directory checks on broken-link reports, and single-line Markdown/`@mention` sanitization (`sanitizeIssuePlainText`). Never expose secret thresholds, raw upstream errors, or AI/scraping vendor names in public UI responses.
-  - **AI Scraping & Prompt Rules**: `fetchWebsiteAnalysis` tries SSRF-safe direct HTML/meta fetch first (`0` Tavily credits), rejects explicit `404`/`410`/`451`, soft-404, parked, and bare shell pages without homepage/Tavily fallback, and falls back to strictly URL-matched Tavily Search/Extract only for `reddit`, `x`, `facebook`, or blocked/SPA `web` pages. `generateStrictDescription` enforces `110–140` character factual sentences (`A ` / `The ` default, or required community openers for `reddit`, `facebook`, and `x`; `github` excluded).
+  - **Anti-Abuse Controls**: All 3 mutation endpoints (`/api/generate-description`, `/api/submit-directory`, `/api/report-broken-link`) enforce strict `Origin` allowlisting (`applyApiSecurityHeaders` + `ALLOWED_ORIGIN`), `32 KB` JSON body limits, scoped per-IP sliding-window rate limiting using trusted reverse-proxy headers (`extractClientIp`, `consumeRateLimit`), single-use Cloudflare Turnstile verification with hostname checks (`verifyTurnstileToken`), URL/SSRF private-IP & DNS blocking (`assertSafePublicUrl`), server-derived platform enforcement (blocking spoofed non-`web` platform DR bypasses), listed-directory checks on broken-link reports, and single-line Markdown/`@mention` sanitization (`sanitizeIssuePlainText`). Never expose secret thresholds, raw upstream errors, or AI/scraping vendor names in public UI responses.
+  - **Dynamic OG Endpoint** ([og.js](api/og.js), [ogHeroSvg.js](api/_lib/ogHeroSvg.js)): Read-only `GET`/`HEAD` public image endpoint cached via CDN `Cache-Control`. Injects the live rounded directory count (GitHub master JSON with fallback to `public/launchdb-fallback.json`) into [og-image.svg](api/_templates/og-image.svg) and renders `1200×630` PNG via `@resvg/resvg-wasm` with bundled `Outfit` and optical `Bricolage Grotesque` (`72pt`/`96pt`) TTFs (`?format=svg` serves raw SVG).
+  - **AI Scraping, Naming & Prompt Rules**: `fetchWebsiteAnalysis` tries SSRF-safe direct HTML/meta fetch first (`0` Tavily credits), rejects explicit `404`/`410`/`451`, soft-404, parked, and bare shell pages without homepage/Tavily fallback, falls back to strictly URL-matched Tavily Search/Extract only for `reddit`, `x`, `facebook`, or blocked/SPA `web` pages (supporting verified third-party subreddit indexers and ranking web homepages above member/forum/blog paths), and runs `generateDirectoryDetails` to produce `110–140` char descriptions (`A ` / `The ` default, or required community openers for `reddit`, `facebook`, and `x`; `github` excluded) plus `<= 30`-char directory names (`includeName`) prefixed cleanly per `awesome-saas-directories` rules (`r/`, `x/`, `fb/`, `gh/`).
   - **Server Env Vars**: `TURNSTILE_SECRET_KEY`, `GITHUB_TOKEN`, `AHREFS_API_KEY`, `GEMINI_API_KEY`, optional `TAVILY_API_KEY`, optional `ALLOWED_ORIGIN`.
 
 ### Styling Guidelines (Vanilla CSS)
@@ -106,14 +113,15 @@ If adding or modifying directory metadata, ensure platform classifiers inside [p
   - `<main>` for primary workspace interfaces.
   - `<section>` for panels and directory lists.
   - `<article>` for individual directory cards.
-- **Metadata**: Root static metadata values must be declared in [layout.tsx](app/layout.tsx), and `/changelog` metadata/canonical tags in [app/changelog/layout.tsx](app/changelog/layout.tsx). Both routes must remain listed in [sitemap.ts](app/sitemap.ts).
+- **Metadata**: Root static metadata values and canonical `/` tag must be declared in [layout.tsx](app/layout.tsx), and `/changelog` metadata/canonical tags in [app/changelog/layout.tsx](app/changelog/layout.tsx). Both share the dynamic `/api/og` (`1200×630`, `image/png`) Open Graph and Twitter card image helpers from [og.ts](app/utils/og.ts), and both routes (with `/api/og` image URLs) must remain listed in [sitemap.ts](app/sitemap.ts).
 - **AIO/GEO Schema Graph**: Ensure the JSON-LD schema generated dynamically in `page.tsx` maintains a connected Schema Graph consisting of:
-  - `WebSite`: Points to LaunchDB.
-  - `WebApplication`: Explains application category and operating system.
+  - `ImageObject` (`#og-image`): Points to `https://launchdb.vercel.app/api/og` (`1200×630`, `image/png`).
+  - `WebSite`: Points to LaunchDB and `#og-image`.
+  - `WebApplication`: Explains application category and operating system, linked to `#og-image`.
   - `Person`: Shubham Bhamare, founder and creator, linked to his social accounts (`sameAs`) and avatar (`public/assets/shubham-bhamare.webp`).
   - `FAQPage`: Schema mapping HTML FAQs for Answer Engine scraping.
   - `ItemList`: The directory items list containing up to 50 active items.
-  - Note: [app/changelog/page.tsx](app/changelog/page.tsx) separately emits a connected `WebPage` + `ItemList` JSON-LD graph referencing `#website`.
+  - Note: [app/changelog/page.tsx](app/changelog/page.tsx) separately emits a connected `ImageObject` + `WebPage` + `ItemList` JSON-LD graph referencing `#website` and `#og-image`.
 - **Dynamic Count Formatting**: Any SEO-related directories count must remain fully dynamic using the rounding formula (`Math.floor(count / 50) * 50` plus `+` when `>= 50`), ensuring consistency between page headers, HTML FAQs, metadata, and JSON-LD schema properties.
 - **AEO (Answer Engine Optimization)**: Maintain the HTML FAQ layout at the bottom of the page, ensuring questions use proper `h3` tags with descriptive responses to let search scrapers index them for answers.
 

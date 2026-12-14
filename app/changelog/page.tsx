@@ -171,12 +171,27 @@ export default function ChangelogPage() {
       "@context": "https://schema.org",
       "@graph": [
         {
+          "@type": "ImageObject",
+          "@id": "https://launchdb.vercel.app/#og-image",
+          url: "https://launchdb.vercel.app/api/og",
+          contentUrl: "https://launchdb.vercel.app/api/og",
+          width: 1200,
+          height: 630,
+          encodingFormat: "image/png",
+        },
+        {
           "@type": "WebPage",
           "@id": "https://launchdb.vercel.app/changelog#webpage",
           url: "https://launchdb.vercel.app/changelog",
           name: "LaunchDB Changelog",
           description:
             "Timeline of features, improvements, and fixes shipped throughout the LaunchDB journey.",
+          primaryImageOfPage: {
+            "@id": "https://launchdb.vercel.app/#og-image",
+          },
+          image: {
+            "@id": "https://launchdb.vercel.app/#og-image",
+          },
           isPartOf: {
             "@id": "https://launchdb.vercel.app/#website",
           },

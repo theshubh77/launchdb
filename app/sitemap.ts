@@ -2,6 +2,8 @@ import type { MetadataRoute } from 'next'
 
 export const dynamic = 'force-static';
 
+const OG_IMAGE_URL = 'https://launchdb.vercel.app/api/og';
+
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {
@@ -9,12 +11,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 1.0,
+      images: [OG_IMAGE_URL],
     },
     {
       url: 'https://launchdb.vercel.app/changelog',
       lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 0.7,
+      images: [OG_IMAGE_URL],
     },
   ]
 }
