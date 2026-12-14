@@ -1192,14 +1192,18 @@ function rankWebTavilyResult(item, submittedHost, submittedPath) {
     }
     if (itemPath === '/') return 0;
     if (/^\/(?:about|about-us)$/i.test(itemPath)) return 1;
+    if (
+      /^\/(?:@|users?(?:\/|$)|u(?:\/|$)|makers?(?:\/|$)|members?(?:\/|$)|profiles?(?:\/|$)|forums?(?:\/|$)|posts?(?:\/|$)|products?(?:\/|$)|software(?:\/|$)|ai-news(?:\/|$)|articles?(?:\/|$)|blog(?:\/|$)|p(?:\/|$)|categories(?:\/|$)|tags?(?:\/|$)|topics?(?:\/|$))/i.test(
+        itemPath
+      )
+    ) {
+      return 5;
+    }
     if (targetPath !== '/' && itemPath === targetPath) return 2;
     if (/^\/(?:submit|submit-[^/]+|launch|directory|browse|features)$/i.test(itemPath)) return 2;
     if (/^\/(?:faq|help|pricing|terms|privacy|contact)$/i.test(itemPath)) return 3;
-    if (segments.length <= 1 && !/^\/(?:categories|tags|topics|users|u)$/i.test(itemPath)) {
+    if (segments.length <= 1) {
       return 2;
-    }
-    if (/^\/(?:posts|products|software|ai-news|articles|post|blog|p)\b/i.test(itemPath)) {
-      return 5;
     }
     return 3;
   } catch {
@@ -1372,9 +1376,9 @@ function buildTavilyQuerySpec(parsed, platform) {
 
   const brandToken = host.split('.')[0] || host;
   return {
-    query: `"${host}" ${brandToken} official platform OR about`,
+    query: `${brandToken} ${host} homepage about platform`,
     includeDomains: [host],
-    maxResults: 6,
+    maxResults: 7,
     matchFn: (item) => {
       try {
         const itemHost = normalizeBareHost(new URL(String(item.url || '')).hostname);
@@ -2130,13 +2134,33 @@ function formatTargetIdentifier(analysis, platform) {
   }
 }
 
+const PLATFORM_NAME_PREFIXES = {
+  reddit: 'r/',
+  x: 'x/',
+  facebook: 'fb/',
+  github: 'gh/',
+};
+
 const PLATFORM_NAME_RULES = {
-  reddit: '- Extract "name": exact subreddit name ONLY without "r/" (e.g. "SideProject", "microsaas").',
-  facebook: '- Extract "name": clean Facebook group name ONLY without "fb/", "| Facebook", or emojis (e.g. "SaaS Founder Group").',
-  x: '- Extract "name": clean X community name ONLY without "x/", "/ X", or emojis (e.g. "Side Projects", "Build in Public").',
-  github: '- Extract "name": GitHub repository name ONLY without "gh/" or owner prefix (e.g. "awesome-ai-tools").',
+  reddit: '- Extract "name": subreddit name starting with exact prefix "r/" (e.g. "r/SideProject", "r/microsaas").',
+  facebook: '- Extract "name": clean Facebook group name starting with exact prefix "fb/" without "| Facebook" or emojis (e.g. "fb/SaaS Founder Group").',
+  x: '- Extract "name": clean X community name starting with exact prefix "x/" without "/ X" or emojis (e.g. "x/Side Projects", "x/Build in Public").',
+  github: '- Extract "name": GitHub repository name starting with exact prefix "gh/" without owner prefix (e.g. "gh/awesome-ai-tools").',
   web: '- Extract "name": clean brand/directory name ONLY (e.g. "Product Hunt", "BetaList", "Toolify.ai"); strip taglines, "Sign in", "About", "FAQ", "Home", "Pricing", and subtitles.',
 };
+
+function formatDirectoryNameWithPrefix(innerName, platform = 'web') {
+  const cleanInner = String(innerName || '')
+    .replace(/^(?:r\/|fb\/|gh\/|x\/)+/i, '')
+    .trim();
+  const prefix = PLATFORM_NAME_PREFIXES[platform] || '';
+  if (!prefix) {
+    return truncateNameCleanly(cleanInner, MAX_NAME_LENGTH);
+  }
+  const innerBudget = Math.max(2, MAX_NAME_LENGTH - prefix.length);
+  const cappedInner = truncateNameCleanly(cleanInner, innerBudget);
+  return cappedInner ? `${prefix}${cappedInner}` : '';
+}
 
 function sanitizeNameCandidate(rawName, platform = 'web') {
   let text = String(rawName || '')
@@ -2238,29 +2262,33 @@ function deriveFallbackDirectoryName(analysis, platform = 'web') {
         .filter(Boolean)
         .join(' ');
       const exactCaseMatch = hay.match(new RegExp(`\\br/(${escapeRegExp(slug)})\\b`, 'i'));
-      return truncateNameCleanly(
-        sanitizeNameCandidate(exactCaseMatch?.[1] || slug, 'reddit')
+      return formatDirectoryNameWithPrefix(
+        sanitizeNameCandidate(exactCaseMatch?.[1] || slug, 'reddit'),
+        'reddit'
       );
     }
 
     if (platform === 'github' && segments[0] && segments[1]) {
       const repo = segments[1].replace(/\.git$/i, '').trim();
-      return truncateNameCleanly(sanitizeNameCandidate(repo, 'github'));
+      return formatDirectoryNameWithPrefix(sanitizeNameCandidate(repo, 'github'), 'github');
     }
 
     if (platform === 'facebook') {
       for (const src of sources) {
         const cleaned = sanitizeNameCandidate(src.ogTitle || src.title, 'facebook');
         if (cleaned && !isBoilerplateTitleSegment(cleaned)) {
-          const capped = truncateNameCleanly(cleaned);
-          if (validateNameStrict(capped)) return capped;
+          const capped = truncateNameCleanly(cleaned, MAX_NAME_LENGTH - 3);
+          if (validateNameStrict(capped)) {
+            return formatDirectoryNameWithPrefix(capped, 'facebook');
+          }
         }
       }
       if (segments[0]?.toLowerCase() === 'groups' && segments[1]) {
-        return truncateNameCleanly(
+        return formatDirectoryNameWithPrefix(
           segments[1]
             .replace(/[-_]+/g, ' ')
-            .replace(/\b\w/g, (c) => c.toUpperCase())
+            .replace(/\b\w/g, (c) => c.toUpperCase()),
+          'facebook'
         );
       }
     }
@@ -2269,8 +2297,10 @@ function deriveFallbackDirectoryName(analysis, platform = 'web') {
       for (const src of sources) {
         const cleaned = sanitizeNameCandidate(src.ogTitle || src.title, 'x');
         if (cleaned && !isBoilerplateTitleSegment(cleaned)) {
-          const capped = truncateNameCleanly(cleaned);
-          if (validateNameStrict(capped)) return capped;
+          const capped = truncateNameCleanly(cleaned, MAX_NAME_LENGTH - 2);
+          if (validateNameStrict(capped)) {
+            return formatDirectoryNameWithPrefix(capped, 'x');
+          }
         }
       }
     }
@@ -2530,12 +2560,12 @@ function resolveDirectoryName(rawAiName, analysis, platform) {
 
   const cleanedAi = sanitizeNameCandidate(rawAiName, platform);
   if (validateNameStrict(cleanedAi) && !isBoilerplateTitleSegment(cleanedAi)) {
-    return cleanedAi;
+    return formatDirectoryNameWithPrefix(cleanedAi, platform);
   }
 
   const truncatedAi = truncateNameCleanly(cleanedAi);
   if (validateNameStrict(truncatedAi) && !isBoilerplateTitleSegment(truncatedAi)) {
-    return truncatedAi;
+    return formatDirectoryNameWithPrefix(truncatedAi, platform);
   }
 
   return deriveFallbackDirectoryName(analysis, platform);
