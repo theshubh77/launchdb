@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { sharedOpenGraphImages, sharedTwitterImages } from "../utils/og";
 
 export const metadata: Metadata = {
   title: "Changelog - LaunchDB",
@@ -15,21 +16,14 @@ export const metadata: Metadata = {
     siteName: "LaunchDB",
     locale: "en_US",
     type: "website",
-    images: [
-      {
-        url: "/og-image.jpg",
-        width: 1200,
-        height: 630,
-        alt: "LaunchDB Changelog Timeline",
-      },
-    ],
+    images: sharedOpenGraphImages,
   },
   twitter: {
     card: "summary_large_image",
     title: "Changelog - LaunchDB",
     description:
       "Explore the complete LaunchDB product journey: every new feature, UI improvement, and fix translated from GitHub commits into a clear timeline.",
-    images: ["/og-image.jpg"],
+    images: sharedTwitterImages,
     creator: "@theshubh77",
     site: "@theshubh77",
   },

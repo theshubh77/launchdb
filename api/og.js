@@ -8,6 +8,8 @@ const {
   resolveLiveDirectoryCount,
 } = require('./_lib/ogHeroSvg');
 
+const OG_SVG_TEMPLATE_PATH = path.join(__dirname, '_templates', 'og-image.svg');
+
 let wasmInitPromise = null;
 let cachedFontBuffers = null;
 
@@ -16,7 +18,7 @@ function loadBundledFontBuffers() {
     return cachedFontBuffers;
   }
 
-  // Static literal paths ensure Vercel serverless file tracing bundles every Outfit weight + WASM binary.
+  // Static literal paths ensure Vercel serverless file tracing bundles every Outfit & Bricolage Grotesque weight.
   const regular = new Uint8Array(
     fs.readFileSync(path.join(__dirname, '_fonts', 'Outfit-Regular.ttf'))
   );
@@ -24,8 +26,14 @@ function loadBundledFontBuffers() {
     fs.readFileSync(path.join(__dirname, '_fonts', 'Outfit-Medium.ttf'))
   );
   const bold = new Uint8Array(fs.readFileSync(path.join(__dirname, '_fonts', 'Outfit-Bold.ttf')));
+  const bricolage72 = new Uint8Array(
+    fs.readFileSync(path.join(__dirname, '_fonts', 'BricolageGrotesque-72pt-ExtraBold.ttf'))
+  );
+  const bricolage96 = new Uint8Array(
+    fs.readFileSync(path.join(__dirname, '_fonts', 'BricolageGrotesque-ExtraBold.ttf'))
+  );
 
-  cachedFontBuffers = [regular, medium, bold];
+  cachedFontBuffers = [regular, medium, bold, bricolage72, bricolage96];
   return cachedFontBuffers;
 }
 
@@ -104,10 +112,15 @@ function createOgHandler(deps = {}) {
       response.setHeader('X-LaunchDB-Count', formattedCount);
       response.setHeader('X-LaunchDB-Source', source);
 
-      const svgMarkup = renderHeroOgSvg({ formattedCount });
       const requestedFormat = getQueryFormat(request);
+      const isSvgRequest = requestedFormat === 'svg';
+      const svgMarkup = renderHeroOgSvg({
+        formattedCount,
+        forPngRender: !isSvgRequest,
+        templatePath: deps.templatePath ?? OG_SVG_TEMPLATE_PATH,
+      });
 
-      if (requestedFormat === 'svg') {
+      if (isSvgRequest) {
         const svgBuffer = Buffer.from(svgMarkup, 'utf8');
         response.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
         response.setHeader('Content-Length', String(svgBuffer.length));
