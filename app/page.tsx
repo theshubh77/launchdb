@@ -346,7 +346,6 @@ export default function Home() {
   const [newDirDesc, setNewDirDesc] = useState("");
   const [newDirLink, setNewDirLink] = useState("");
   const [newDirPlatform, setNewDirPlatform] = useState<"web" | "reddit" | "x" | "facebook" | "github">("web");
-  const [isPlatformManuallySelected, setIsPlatformManuallySelected] = useState(false);
 
   // Report form fields
   const [reportDirName, setReportDirName] = useState("");
@@ -623,16 +622,6 @@ export default function Home() {
     };
   }, []);
 
-  // Helper to map platform type to emoji for display prefixes
-  const getPlatformEmoji = (name: string, link: string): string => {
-    const platform = getPlatformType(name, link);
-    if (platform === "reddit") return "🔴";
-    if (platform === "x") return "𝕏";
-    if (platform === "facebook") return "🔵";
-    if (platform === "github") return "💻";
-    return "🌐";
-  };
-
   // Helper to get React Phosphor icon element dynamically
   const getPlatformIcon = (name: string, link: string, size = 16) => {
     const platform = getPlatformType(name, link);
@@ -850,7 +839,6 @@ export default function Home() {
   // Handle manual platform chip click
   const handlePlatformSelect = (platform: "web" | "reddit" | "x" | "facebook" | "github") => {
     setNewDirPlatform(platform);
-    setIsPlatformManuallySelected(true);
   };
 
   // Handle report link change with real-time URL validation
@@ -892,7 +880,6 @@ export default function Home() {
     setNewDirDesc("");
     setNewDirLink("");
     setNewDirPlatform("web");
-    setIsPlatformManuallySelected(false);
     setReportDirName("");
     setReportReason("down_404");
     setReportOtherText("");
@@ -1028,7 +1015,6 @@ export default function Home() {
     setNewDirDesc("");
     setNewDirLink("");
     setNewDirPlatform("web");
-    setIsPlatformManuallySelected(false);
     setReportDirName("");
     setReportReason("down_404");
     setReportOtherText("");
@@ -1437,7 +1423,6 @@ export default function Home() {
           setNewDirDesc("");
           setNewDirLink("");
           setNewDirPlatform("web");
-          setIsPlatformManuallySelected(false);
           setFormErrors({});
           setHasSubmitVerificationStarted(false);
           setSubmitVerificationSteps(createVerificationSteps("submitting_directory"));
