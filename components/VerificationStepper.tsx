@@ -95,7 +95,13 @@ export function getRejectionBlockKey(
   return keys.duplicateKey;
 }
 
-function getActiveStepText(step: VerificationStepKey): string {
+function getActiveStepText(
+  step: VerificationStepKey,
+  overrides?: Partial<Record<VerificationStepKey, string>>
+): string {
+  if (overrides?.[step]) {
+    return overrides[step] as string;
+  }
   switch (step) {
     case "checking_duplicates":
       return "Checking duplicates...";
@@ -151,12 +157,14 @@ interface VerificationStepperProps {
   steps: VerificationStepState[];
   showStepper: boolean;
   errorMessage: string | null;
+  stepTextOverrides?: Partial<Record<VerificationStepKey, string>>;
 }
 
 export default function VerificationStepper({
   steps,
   showStepper,
   errorMessage,
+  stepTextOverrides,
 }: VerificationStepperProps) {
   const activeStep = steps.find((item) => item.status === "in_progress") ?? null;
 
@@ -189,7 +197,7 @@ export default function VerificationStepper({
           </div>
           {activeStep && (
             <p className="ai-stepper-active-text" aria-live="polite">
-              {getActiveStepText(activeStep.key)}
+              {getActiveStepText(activeStep.key, stepTextOverrides)}
             </p>
           )}
         </div>

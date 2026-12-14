@@ -52,6 +52,7 @@ interface StreamErrorEvent {
 
 interface StreamSuccessEvent {
   type: "success";
+  name?: string;
   description: string;
   link: string;
   platform: PlatformType;
@@ -61,6 +62,7 @@ type StreamEvent = StreamStepEvent | StreamErrorEvent | StreamSuccessEvent;
 
 export interface GenerateDescriptionModalProps {
   initialLink: string;
+  hasDirectoryName?: boolean;
   linkPlaceholder: string;
   isPlaceholderFaded: boolean;
   theme: "light" | "dark";
@@ -68,6 +70,7 @@ export interface GenerateDescriptionModalProps {
   onRecordRejection: (blockKey: string, entry: RejectedLinkEntry) => void;
   onClose: () => void;
   onApplyGenerated: (result: {
+    name?: string;
     description: string;
     link: string;
     platform: PlatformType;
@@ -78,6 +81,7 @@ const TURNSTILE_SITEKEY = "0x4AAAAAADfY5f5eyqmjXZrK";
 
 export default function GenerateDescriptionModal({
   initialLink,
+  hasDirectoryName = false,
   linkPlaceholder,
   isPlaceholderFaded,
   theme,
@@ -321,6 +325,7 @@ export default function GenerateDescriptionModal({
         body: JSON.stringify({
           link: trimmedLink,
           turnstileToken,
+          includeName: !hasDirectoryName,
         }),
       });
 
@@ -389,6 +394,7 @@ export default function GenerateDescriptionModal({
         applyTimerRef.current = setTimeout(() => {
           if (!mountedRef.current) return;
           onApplyGenerated({
+            ...(finalResult.name ? { name: finalResult.name } : {}),
             description: finalResult.description,
             link: finalResult.link,
             platform: finalResult.platform,
@@ -455,8 +461,9 @@ export default function GenerateDescriptionModal({
 
         <form onSubmit={handleGenerate} className="modal-form form-fade-in" noValidate>
           <p className="modal-description">
-            Enter your directory submission link to automatically generate a concise description with
-            AI.
+            {hasDirectoryName
+              ? "Enter your directory submission link to automatically generate a concise description with AI."
+              : "Enter your directory submission link to automatically generate a directory name and concise description with AI."}
           </p>
 
           <div className="form-group">
@@ -482,6 +489,11 @@ export default function GenerateDescriptionModal({
             steps={steps}
             showStepper={hasStarted}
             errorMessage={errorMessage}
+            stepTextOverrides={
+              hasDirectoryName
+                ? undefined
+                : { generating_description: "Generating name & description..." }
+            }
           />
 
           <div className="turnstile-wrapper">

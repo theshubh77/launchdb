@@ -2768,6 +2768,7 @@ export default function Home() {
       {isSubmitModalOpen && isAiModalOpen && (
         <GenerateDescriptionModal
           initialLink={newDirLink}
+          hasDirectoryName={newDirName.trim() !== ""}
           linkPlaceholder={`e.g. ${hintData[currentHintIndex]?.link || "https://example.com"}`}
           isPlaceholderFaded={isPlaceholderFaded}
           theme={theme}
@@ -2776,13 +2777,18 @@ export default function Home() {
             setRejectedAiLinks((prev) => ({ ...prev, [blockKey]: entry }))
           }
           onClose={() => setIsAiModalOpen(false)}
-          onApplyGenerated={({ description, link, platform }) => {
+          onApplyGenerated={({ name, description, link, platform }) => {
             resetSubmitVerificationState();
+            const shouldFillName = newDirName.trim() === "" && Boolean(name);
+            if (shouldFillName && name) {
+              setNewDirName((prev) => (prev.trim() ? prev : name.slice(0, 30)));
+            }
             setNewDirDesc(description);
             setNewDirLink(link);
             setNewDirPlatform(platform);
             setFormErrors((prev) => ({
               ...prev,
+              ...(shouldFillName ? { name: undefined } : {}),
               description: undefined,
               link: undefined,
             }));

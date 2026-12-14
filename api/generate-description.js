@@ -10,7 +10,7 @@ const {
   verifyTurnstileToken,
   verifySubmissionDuplicatesAndDr,
   fetchWebsiteAnalysis,
-  generateStrictDescription,
+  generateDirectoryDetails,
 } = require('./_lib/directoryHelpers');
 
 function createGenerateDescriptionHandler(deps = {}) {
@@ -41,7 +41,11 @@ function createGenerateDescriptionHandler(deps = {}) {
       return response.status(400).json({ error: parseResult.error.issues[0].message });
     }
 
-    const { link: validatedLink, turnstileToken: validatedToken } = parseResult.data;
+    const {
+      link: validatedLink,
+      turnstileToken: validatedToken,
+      includeName = true,
+    } = parseResult.data;
     const clientIp = extractClientIp(request);
 
     const rateStatus = consumeRateLimit(clientIp, deps.now ? deps.now() : Date.now(), {
@@ -119,18 +123,20 @@ function createGenerateDescriptionHandler(deps = {}) {
     }
 
     try {
-      const description = await generateStrictDescription(websiteAnalysis, {
+      const generated = await generateDirectoryDetails(websiteAnalysis, {
         fetchImpl,
         geminiApiKey: deps.geminiApiKey,
         geminiApiUrl: deps.geminiApiUrl,
         geminiModel: deps.geminiModel,
         platform,
+        includeName,
       });
 
       stream.send({ type: 'step', step: 'generating_description', status: 'completed' });
       stream.send({
         type: 'success',
-        description,
+        ...(generated.name ? { name: generated.name } : {}),
+        description: generated.description,
         link: validatedLink,
         platform,
         ...(checkedDomainRating !== null ? { domainRating: checkedDomainRating } : {}),
