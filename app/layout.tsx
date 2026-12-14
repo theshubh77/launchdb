@@ -48,10 +48,11 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/og-image.jpg",
+        url: "/api/og",
         width: 1200,
         height: 630,
-        alt: "LaunchDB - SaaS Directories & Product Launchpads",
+        type: "image/png",
+        alt: `LaunchDB - ${formattedCount} Active Directories & Launchpads`,
       },
     ],
   },
@@ -59,7 +60,14 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `LaunchDB - ${formattedCount} SaaS Directories & Product Launchpads`,
     description: `Submit your SaaS to the best ${formattedCount} directories, find early adopters, and build high-quality SEO backlinks. Real-time community-driven database of product launchpads.`,
-    images: ["/og-image.jpg"],
+    images: [
+      {
+        url: "/api/og",
+        width: 1200,
+        height: 630,
+        alt: `LaunchDB - ${formattedCount} Active Directories & Launchpads`,
+      },
+    ],
     creator: "@theshubh77",
     site: "@theshubh77",
   },
