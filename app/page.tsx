@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from "react";
 import Script from "next/script";
 import { z } from "zod";
 import { 
@@ -188,6 +188,30 @@ const SEARCH_PLACEHOLDER_ITEMS = [
   PLATFORM_SEARCH_LABELS.github,
 ];
 
+const AI_CALLOUT_STORAGE_KEY = "launchdb_ai_callout_dismissed";
+const AI_CALLOUT_CHANGE_EVENT = "launchdb-ai-callout-change";
+
+function subscribeAiCallout(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(AI_CALLOUT_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(AI_CALLOUT_CHANGE_EVENT, callback);
+  };
+}
+
+function getClientAiCalloutDismissed(): boolean {
+  try {
+    return localStorage.getItem(AI_CALLOUT_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getServerAiCalloutDismissed(): boolean {
+  return true;
+}
+
 export default function Home() {
   const [allData, setAllData] = useState<DirectoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -336,7 +360,25 @@ export default function Home() {
   // Submit Directory Modal State
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const aiCalloutDismissed = useSyncExternalStore(
+    subscribeAiCallout,
+    getClientAiCalloutDismissed,
+    getServerAiCalloutDismissed
+  );
+  const [sessionAiCalloutDismissed, setSessionAiCalloutDismissed] = useState(false);
   const [rejectedAiLinks, setRejectedAiLinks] = useState<Record<string, RejectedLinkEntry>>({});
+
+  const dismissAiCallout = useCallback(() => {
+    setSessionAiCalloutDismissed(true);
+    try {
+      localStorage.setItem(AI_CALLOUT_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage restrictions cleanly
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(AI_CALLOUT_CHANGE_EVENT));
+    }
+  }, []);
   
   // Form type: submit directory vs report broken link
   const [formType, setFormType] = useState<"submit" | "report">("submit");
@@ -363,6 +405,11 @@ export default function Home() {
     turnstile?: string 
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const showAiCallout =
+    !aiCalloutDismissed &&
+    !sessionAiCalloutDismissed &&
+    formType === "submit" &&
+    !isSubmitting;
   const [hasSubmitVerificationStarted, setHasSubmitVerificationStarted] = useState(false);
   const [submitVerificationSteps, setSubmitVerificationSteps] = useState<VerificationStepState[]>(
     () => createVerificationSteps("submitting_directory")
@@ -2434,14 +2481,50 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => setIsAiModalOpen(true)}
-                        className="description-ai-btn"
+                        className={`description-ai-btn ${showAiCallout ? "is-highlighted" : ""}`}
                         title="Generate with AI"
                         aria-label="Generate with AI"
+                        aria-describedby={showAiCallout ? "aiFeatureCalloutDesc" : undefined}
                         disabled={isSubmitting}
                       >
                         <Sparkle size={16} weight="fill" />
+                        {showAiCallout && <span className="description-ai-beacon" aria-hidden="true" />}
                       </button>
                     </div>
+                    {showAiCallout && (
+                      <div className="ai-feature-callout" role="note" aria-label="AI generator feature callout">
+                        <span className="ai-feature-callout-arrow" aria-hidden="true" />
+                        <div className="ai-feature-callout-content">
+                          <span className="ai-feature-callout-badge">
+                            <Sparkle size={11} weight="fill" aria-hidden="true" />
+                            <span>NEW</span>
+                          </span>
+                          <div id="aiFeatureCalloutDesc" className="ai-feature-callout-text">
+                            <strong>Generate with AI</strong>{" "}
+                            <span>Auto-fill name &amp; description from your link.</span>
+                          </div>
+                        </div>
+                        <div className="ai-feature-callout-actions">
+                          <button
+                            type="button"
+                            className="ai-feature-callout-try"
+                            onClick={() => setIsAiModalOpen(true)}
+                            disabled={isSubmitting}
+                          >
+                            Try AI
+                          </button>
+                          <button
+                            type="button"
+                            className="ai-feature-callout-close"
+                            onClick={dismissAiCallout}
+                            aria-label="Dismiss AI feature callout"
+                            title="Dismiss"
+                          >
+                            <X size={13} weight="bold" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {formErrors.description && <span className="error-message">{formErrors.description}</span>}
                   </div>
 
@@ -2783,6 +2866,7 @@ export default function Home() {
           }
           onClose={() => setIsAiModalOpen(false)}
           onApplyGenerated={({ name, description, link, platform }) => {
+            dismissAiCallout();
             resetSubmitVerificationState();
             const shouldFillName = newDirName.trim() === "" && Boolean(name);
             if (shouldFillName && name) {
