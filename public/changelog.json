@@ -12,7 +12,7 @@
         "improvement"
       ],
       "highlights": [
-        "Added a prominent feature callout for the generate with AI button on the home page.",
+        "Added a feature callout for the generate with AI button in the directory submission form.",
         "Optimized dynamic Open Graph image generation to compress preview images under 300 KB without quality loss.",
         "Added a dynamic Open Graph image endpoint to generate customized social preview graphics.",
         "Integrated custom lavender hero SVG graphics across home and changelog preview images.",
