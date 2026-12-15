@@ -1,17 +1,18 @@
 {
-  "lastProcessedCommit": "19f15427a70f4e23a19593d8e0b55dbc5db42192",
-  "updatedAt": "2026-12-14T20:07:36.486Z",
+  "lastProcessedCommit": "ba1058c6016998af2b826dca29745d973ce0c117",
+  "updatedAt": "2026-12-15T18:23:04.536Z",
   "entries": [
     {
       "id": "2026-12-15-dynamic-og-image",
       "date": "2026-12-15",
       "title": "Dynamic Social Share Images & SEO Updates",
-      "summary": "Added a custom lavender hero SVG template for dynamic Open Graph social preview images and updated SEO schemas, sitemaps, and canonical links.",
+      "summary": "Optimized dynamic Open Graph image generation for faster load times alongside updated SEO schemas, sitemaps, and canonical links.",
       "categories": [
         "feature",
         "improvement"
       ],
       "highlights": [
+        "Optimized dynamic Open Graph image generation to compress preview images under 300 KB without quality loss.",
         "Added a dynamic Open Graph image endpoint to generate customized social preview graphics.",
         "Integrated custom lavender hero SVG graphics across home and changelog preview images.",
         "Updated SEO schema, sitemap configurations, and canonical URLs for improved search visibility."
@@ -20,7 +21,9 @@
         "0886130",
         "1e91668",
         "d46a83a",
-        "19f1542"
+        "19f1542",
+        "f7efb8c",
+        "ba1058c"
       ]
     },
     {
