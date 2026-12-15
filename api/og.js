@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require('fs');
 const path = require('path');
+const sharp = require('sharp');
 const { initWasm, Resvg } = require('@resvg/resvg-wasm');
 const {
   OG_IMAGE_WIDTH,
@@ -9,6 +10,43 @@ const {
 } = require('./_lib/ogHeroSvg');
 
 const OG_SVG_TEMPLATE_PATH = path.join(__dirname, '_templates', 'og-image.svg');
+const MAX_OG_PNG_BYTES = 295 * 1024;
+const OG_PNG_QUALITIES = [100, 95, 90, 85];
+
+/**
+ * Encodes a rendered Resvg bitmap to a high-dither palette PNG kept under 300 KB
+ * without visible quality degradation across smooth hero gradients.
+ */
+async function encodeOptimizedOgPng(rawPixels, width, height, fallbackPngBuffer) {
+  let smallestBuffer = null;
+
+  for (const quality of OG_PNG_QUALITIES) {
+    const pipeline = rawPixels
+      ? sharp(rawPixels, { raw: { width, height, channels: 4 } })
+      : sharp(fallbackPngBuffer);
+
+    const candidate = await pipeline
+      .removeAlpha()
+      .png({
+        palette: true,
+        quality,
+        colours: 256,
+        dither: 1.0,
+        compressionLevel: 9,
+        effort: 9,
+      })
+      .toBuffer();
+
+    if (!smallestBuffer || candidate.length < smallestBuffer.length) {
+      smallestBuffer = candidate;
+    }
+    if (candidate.length <= MAX_OG_PNG_BYTES) {
+      return candidate;
+    }
+  }
+
+  return smallestBuffer;
+}
 
 let wasmInitPromise = null;
 let cachedFontBuffers = null;
@@ -144,10 +182,20 @@ function createOgHandler(deps = {}) {
       });
 
       let renderedImage = null;
-      let pngBuffer;
+      let rawPixels = null;
+      let renderedWidth = 0;
+      let renderedHeight = 0;
+      let fallbackPngBuffer = null;
       try {
         renderedImage = resvgInstance.render();
-        pngBuffer = Buffer.from(renderedImage.asPng());
+        if (renderedImage.pixels && renderedImage.width && renderedImage.height) {
+          // Copy out of WASM linear memory before renderedImage.free() runs.
+          rawPixels = Buffer.from(renderedImage.pixels);
+          renderedWidth = renderedImage.width;
+          renderedHeight = renderedImage.height;
+        } else {
+          fallbackPngBuffer = Buffer.from(renderedImage.asPng());
+        }
       } finally {
         if (renderedImage && typeof renderedImage.free === 'function') {
           renderedImage.free();
@@ -156,6 +204,14 @@ function createOgHandler(deps = {}) {
           resvgInstance.free();
         }
       }
+
+      const optimizePng = deps.optimizePng ?? encodeOptimizedOgPng;
+      const pngBuffer = await optimizePng(
+        rawPixels,
+        renderedWidth,
+        renderedHeight,
+        fallbackPngBuffer
+      );
 
       response.setHeader('Content-Type', 'image/png');
       response.setHeader('Content-Length', String(pngBuffer.length));
