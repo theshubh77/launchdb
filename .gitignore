@@ -20,15 +20,28 @@
 # production
 /build
 
-# misc
+# misc & OS / editor files
 .DS_Store
-*.pem
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
 
-# debug
+# keys, certs & local secrets
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+.dev.vars
+
+# debug & lint caches
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+.eslintcache
 
 # env files (can opt-in for committing if needed)
 .env*

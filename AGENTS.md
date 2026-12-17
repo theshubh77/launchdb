@@ -27,6 +27,7 @@ launchdb/
 │   │   ├── layout.tsx       # Static metadata, canonical, OG/Twitter tags for /changelog
 │   │   └── page.tsx         # Client-rendered release timeline with category filters & JSON-LD
 │   ├── utils/
+│   │   ├── analytics.ts     # Safe PostHog event tracking & public config helper
 │   │   ├── changelog.ts     # Taxonomy, formatting, category counts/filtering & freshness guard
 │   │   ├── directory.ts     # Directory platform classification & helpers
 │   │   ├── ndjson.ts        # Shared client NDJSON stream reader for verification steppers
@@ -43,6 +44,7 @@ launchdb/
 ├── components/
 │   ├── DirectoryCard.tsx    # Reusable card component displaying favicons and platform badges
 │   ├── GenerateDescriptionModal.tsx # AI description generator modal with Turnstile & stepper UI
+│   ├── PostHogProvider.tsx  # Client PostHog analytics provider (pageviews & session tracking)
 │   ├── SiteFooter.tsx       # Shared footer (spotlight badges, author tooltip, socials, disclosure)
 │   ├── SiteNav.tsx          # Shared sticky navbar (context-aware Changelog icon / Browse CTA, GitHub, theme)
 │   └── VerificationStepper.tsx # Shared horizontal stepper for AI generation & directory submission
@@ -86,6 +88,7 @@ launchdb/
   - **Dynamic OG Endpoint** ([og.js](api/og.js), [ogHeroSvg.js](api/_lib/ogHeroSvg.js)): Read-only `GET`/`HEAD` public image endpoint cached via CDN `Cache-Control`. Injects the live rounded directory count (GitHub master JSON with fallback to `public/launchdb-fallback.json`) into [og-image.svg](api/_templates/og-image.svg), renders `1200×630` pixels via `@resvg/resvg-wasm` with bundled `Outfit` and optical `Bricolage Grotesque` (`72pt`/`96pt`) TTFs, and encodes via `sharp` into a high-dither palette PNG kept under `300 KB` (`?format=svg` serves raw SVG).
   - **AI Scraping, Naming & Prompt Rules**: `fetchWebsiteAnalysis` tries SSRF-safe direct HTML/meta fetch first (`0` Tavily credits), rejects explicit `404`/`410`/`451`, soft-404, parked, and bare shell pages without homepage/Tavily fallback, falls back to strictly URL-matched Tavily Search/Extract only for `reddit`, `x`, `facebook`, or blocked/SPA `web` pages (supporting verified third-party subreddit indexers and ranking web homepages above member/forum/blog paths), and runs `generateDirectoryDetails` to produce `110–140` char descriptions (`A ` / `The ` default, or required community openers for `reddit`, `facebook`, and `x`; `github` excluded) plus `<= 30`-char directory names (`includeName`) prefixed cleanly per `awesome-saas-directories` rules (`r/`, `x/`, `fb/`, `gh/`).
   - **Server Env Vars**: `TURNSTILE_SECRET_KEY`, `GITHUB_TOKEN`, `AHREFS_API_KEY`, `GEMINI_API_KEY`, optional `TAVILY_API_KEY`, optional `ALLOWED_ORIGIN`.
+  - **Client Env Vars**: Optional `NEXT_PUBLIC_POSTHOG_KEY` (`phc_...`) and `NEXT_PUBLIC_POSTHOG_HOST` (defaults to `https://us.i.posthog.com`) for [PostHogProvider.tsx](components/PostHogProvider.tsx) and [analytics.ts](app/utils/analytics.ts).
 
 ### Styling Guidelines (Vanilla CSS)
 - **Do NOT install Tailwind CSS** or write Tailwind class names unless explicitly requested. All styling must reside inside [globals.css](app/globals.css).

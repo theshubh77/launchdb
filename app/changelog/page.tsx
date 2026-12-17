@@ -41,6 +41,7 @@ import {
 } from "../utils/changelog";
 import { useTheme } from "../utils/useTheme";
 import { useHeroScrollEffect } from "../utils/useHeroScrollEffect";
+import { trackEvent } from "../utils/analytics";
 
 type CategoryFilter = "all" | ChangelogCategory;
 
@@ -149,6 +150,7 @@ export default function ChangelogPage() {
         url.pathname + url.search + url.hash
       );
       window.dispatchEvent(new Event(CATEGORY_CHANGE_EVENT));
+      trackEvent("changelog_filtered", { category: nextCategory });
 
       if (window.scrollY > 300 && sentinelRef.current) {
         sentinelRef.current.scrollIntoView({ behavior: "smooth" });
