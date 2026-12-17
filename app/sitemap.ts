@@ -20,5 +20,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.7,
       images: [OG_IMAGE_URL],
     },
+    {
+      url: 'https://launchdb.vercel.app/privacy',
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
+      images: [OG_IMAGE_URL],
+    },
   ]
 }

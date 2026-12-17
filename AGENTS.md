@@ -26,6 +26,9 @@ launchdb/
 │   ├── changelog/
 │   │   ├── layout.tsx       # Static metadata, canonical, OG/Twitter tags for /changelog
 │   │   └── page.tsx         # Client-rendered release timeline with category filters & JSON-LD
+│   ├── privacy/
+│   │   ├── layout.tsx       # Static metadata, canonical, OG/Twitter tags for /privacy
+│   │   └── page.tsx         # Client-rendered privacy & analytics policy with JSON-LD
 │   ├── utils/
 │   │   ├── analytics.ts     # Safe PostHog event tracking & public config helper
 │   │   ├── changelog.ts     # Taxonomy, formatting, category counts/filtering & freshness guard
@@ -40,12 +43,12 @@ launchdb/
 │   ├── not-found.tsx        # Root fallback redirect
 │   ├── page.tsx             # Main directory page (search, filters, cards grid, modals, FAQ, JSON-LD)
 │   ├── robots.ts            # Robots metadata route
-│   └── sitemap.ts           # Static sitemap outputting / and /changelog
+│   └── sitemap.ts           # Static sitemap outputting /, /changelog, and /privacy
 ├── components/
 │   ├── DirectoryCard.tsx    # Reusable card component displaying favicons and platform badges
 │   ├── GenerateDescriptionModal.tsx # AI description generator modal with Turnstile & stepper UI
 │   ├── PostHogProvider.tsx  # Client PostHog analytics provider (pageviews & session tracking)
-│   ├── SiteFooter.tsx       # Shared footer (spotlight badges, author tooltip, socials, disclosure)
+│   ├── SiteFooter.tsx       # Shared footer (spotlight badges, author tooltip, socials, disclosure, nav links)
 │   ├── SiteNav.tsx          # Shared sticky navbar (context-aware Changelog icon / Browse CTA, GitHub, theme)
 │   └── VerificationStepper.tsx # Shared horizontal stepper for AI generation & directory submission
 ├── public/
@@ -63,7 +66,7 @@ launchdb/
 ## 2. Core Architectural & Code Conventions
 
 ### Client-Side State & Dynamic Fetching
-- The application uses client-side rendering for its core interfaces (`use client` is declared in `page.tsx`, `app/changelog/page.tsx`, and shared UI components).
+- The application uses client-side rendering for its core interfaces (`use client` is declared in `page.tsx`, `app/changelog/page.tsx`, `app/privacy/page.tsx`, and shared UI components).
 - **Hydration & URL State**: Avoid calling `setState` synchronously inside `useEffect` (React 19 `react-hooks/set-state-in-effect`). Use `useSyncExternalStore` for client-synced stores like theme (`app/utils/useTheme.ts`) and URL query filters (`?category=` on `/changelog`).
 - **Directories Source URL**: `https://raw.githubusercontent.com/theshubh77/awesome-saas-directories/master/launchdb.json`
 - **Directories Fallback URL**: `/launchdb-fallback.json` (Keep this updated in sync with the source repository).
@@ -73,6 +76,7 @@ launchdb/
 - Header and footer chrome live in [SiteNav.tsx](components/SiteNav.tsx) and [SiteFooter.tsx](components/SiteFooter.tsx).
   - On `/`, `SiteNav` shows the icon-only Changelog link (`ClockCounterClockwise`) matching the icon styling and hover cadence of GitHub/Theme controls, plus `Submit Directory`.
   - On `/changelog`, `SiteNav` hides the Changelog icon, switches the desktop navbar CTA to `Browse Directories` (hidden on mobile `<= 640px`), and moves `Browse Directories` into the hero CTA row on mobile (`<= 640px`).
+  - On `/privacy`, `SiteNav` switches the desktop navbar CTA to `Browse Directories` (hidden on mobile `<= 640px`) and mirrors `/changelog`'s mobile hero CTA, while `SiteFooter` displays contextual links to the other two routes among `/`, `/changelog`, and `/privacy`.
 - **Changelog Taxonomy** ([changelog.ts](app/utils/changelog.ts)): Entries use `categories: ChangelogCategory[]` (`"feature" | "improvement" | "fix"`) and `prNumbers?: number[]` / `prNumber?: number` (normalized via `getEntryPrNumbers`) so same-day mixed or multi-PR milestones render stacked sticky timeline icons (`changelog-node-stack`), a neutral `var(--border-hover)` timeline rail line, and every linked PR badge.
 - **Automated Changelog Pipeline** ([update-changelog.mjs](scripts/update-changelog.mjs) & [update-changelog.yml](.github/workflows/update-changelog.yml)):
   - Runs automatically on code/PR pushes to `main` (ignoring docs/workflow/data-sync files and bot commits), on an off-peak daily schedule (`cron: '17 2 * * *'` / `02:17 UTC` / `07:47 IST`), and manually via `workflow_dispatch`.
@@ -116,7 +120,7 @@ If adding or modifying directory metadata, ensure platform classifiers inside [p
   - `<main>` for primary workspace interfaces.
   - `<section>` for panels and directory lists.
   - `<article>` for individual directory cards.
-- **Metadata**: Root static metadata values and canonical `/` tag must be declared in [layout.tsx](app/layout.tsx), and `/changelog` metadata/canonical tags in [app/changelog/layout.tsx](app/changelog/layout.tsx). Both share the dynamic `/api/og` (`1200×630`, `image/png`) Open Graph and Twitter card image helpers from [og.ts](app/utils/og.ts), and both routes (with `/api/og` image URLs) must remain listed in [sitemap.ts](app/sitemap.ts).
+- **Metadata**: Root static metadata values and canonical `/` tag must be declared in [layout.tsx](app/layout.tsx), `/changelog` metadata/canonical tags in [app/changelog/layout.tsx](app/changelog/layout.tsx), and `/privacy` metadata/canonical tags in [app/privacy/layout.tsx](app/privacy/layout.tsx). All three share the dynamic `/api/og` (`1200×630`, `image/png`) Open Graph and Twitter card image helpers from [og.ts](app/utils/og.ts), and all three routes (with `/api/og` image URLs) must remain listed in [sitemap.ts](app/sitemap.ts).
 - **AIO/GEO Schema Graph**: Ensure the JSON-LD schema generated dynamically in `page.tsx` maintains a connected Schema Graph consisting of:
   - `ImageObject` (`#og-image`): Points to `https://launchdb.vercel.app/api/og` (`1200×630`, `image/png`).
   - `WebSite`: Points to LaunchDB and `#og-image`.
@@ -124,7 +128,7 @@ If adding or modifying directory metadata, ensure platform classifiers inside [p
   - `Person`: Shubham Bhamare, founder and creator, linked to his social accounts (`sameAs`) and avatar (`public/assets/shubham-bhamare.webp`).
   - `FAQPage`: Schema mapping HTML FAQs for Answer Engine scraping.
   - `ItemList`: The directory items list containing up to 50 active items.
-  - Note: [app/changelog/page.tsx](app/changelog/page.tsx) separately emits a connected `ImageObject` + `WebPage` + `ItemList` JSON-LD graph referencing `#website` and `#og-image`.
+  - Note: [app/changelog/page.tsx](app/changelog/page.tsx) separately emits a connected `ImageObject` + `WebPage` + `ItemList` JSON-LD graph referencing `#website` and `#og-image`, and [app/privacy/page.tsx](app/privacy/page.tsx) emits a connected `ImageObject` + `WebPage` JSON-LD graph referencing `#website` and `#og-image`.
 - **Dynamic Count Formatting**: Any SEO-related directories count must remain fully dynamic using the rounding formula (`Math.floor(count / 50) * 50` plus `+` when `>= 50`), ensuring consistency between page headers, HTML FAQs, metadata, and JSON-LD schema properties.
 - **AEO (Answer Engine Optimization)**: Maintain the HTML FAQ layout at the bottom of the page, ensuring questions use proper `h3` tags with descriptive responses to let search scrapers index them for answers.
 
