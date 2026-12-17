@@ -64,6 +64,15 @@ const FOOTER_BADGES: FooterBadgeItem[] = [
     alt: "LaunchDB on SaasCity",
     height: 54,
   },
+  {
+    id: "productsfarm-featured",
+    name: "LaunchDB on ProductsFarm",
+    href: "https://productsfarm.com/product/launchdb",
+    darkSrc: "https://productsfarm.com/api/badge/launchdb?theme=dark",
+    lightSrc: "https://productsfarm.com/api/badge/launchdb",
+    alt: "LaunchDB on ProductsFarm",
+    height: 48,
+  },
 ];
 
 const BADGE_REPEAT_COUNT = Math.max(

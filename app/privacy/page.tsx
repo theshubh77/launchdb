@@ -303,8 +303,9 @@ export default function PrivacyPolicyPage() {
                   LaunchDB&apos;s control and may append referral parameters (such as{" "}
                   <code className="privacy-inline-code">ref=launchdb.vercel.app</code>{" "}
                   or UTM tags). Footer spotlight badges (Peerlist, Product Hunt, Nick
-                  Launches, SaasCity) and Buy Me a Coffee links also load assets from
-                  or open external sites governed by their own privacy policies.
+                  Launches, SaasCity, ProductsFarm) and Buy Me a Coffee links also load
+                  assets from or open external sites governed by their own privacy
+                  policies.
                 </p>
                 <p>
                   As noted in the footer disclosure, LaunchDB may earn a
