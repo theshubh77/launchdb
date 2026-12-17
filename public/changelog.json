@@ -1,23 +1,24 @@
 {
-  "lastProcessedCommit": "db0343f48e1a8243d97a2821df898b7e80870942",
-  "updatedAt": "2026-12-17T10:11:23.129Z",
+  "lastProcessedCommit": "c945f581ede7672982e84b4618c792e1ebb58ecc",
+  "updatedAt": "2026-12-17T18:01:39.002Z",
   "entries": [
     {
       "id": "2026-12-17-analytics-and-privacy-policy",
       "date": "2026-12-17",
       "title": "PostHog Analytics & Privacy Policy",
-      "summary": "Integrated PostHog analytics tracking across the application and added a dedicated privacy policy page with updated footer navigation.",
+      "summary": "Integrated PostHog analytics tracking across the application, added a dedicated privacy policy page, and updated footer navigation with platform badges.",
       "categories": [
         "feature"
       ],
       "highlights": [
         "Integrated PostHog analytics to monitor user interaction and application performance.",
         "Added a dedicated privacy policy page and updated site sitemap.",
-        "Included contextual footer navigation links across the platform."
+        "Included contextual footer navigation links and the ProductsFarm badge across the platform."
       ],
       "commits": [
         "2b7d351",
-        "116fcc2"
+        "116fcc2",
+        "c945f58"
       ],
       "prNumber": 19
     },
