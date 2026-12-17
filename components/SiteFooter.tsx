@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   FacebookLogo,
   InstagramLogo,
@@ -73,10 +75,29 @@ const MARQUEE_BADGES = Array.from(
   () => FOOTER_BADGES
 ).flat();
 
+const FOOTER_NAV_ITEMS: Array<{
+  href: "/" | "/changelog" | "/privacy";
+  label: string;
+}> = [
+  { href: "/", label: "Browse Directories" },
+  { href: "/changelog", label: "Changelog" },
+  { href: "/privacy", label: "Privacy Policy" },
+];
+
 /**
  * Shared site footer including featured badges marquee, page links, author credits, and socials.
  */
 export default function SiteFooter() {
+  const pathname = usePathname();
+  const currentPath: "/" | "/changelog" | "/privacy" =
+    pathname?.startsWith("/changelog")
+      ? "/changelog"
+      : pathname?.startsWith("/privacy")
+      ? "/privacy"
+      : "/";
+  const visibleLinks = FOOTER_NAV_ITEMS.filter(
+    (item) => item.href !== currentPath
+  );
   return (
     <footer className="site-footer">
       <div className="container footer-content">
@@ -265,6 +286,20 @@ export default function SiteFooter() {
           affiliate links, partner sponsorships, or support from community
           donations. Thank you for your support and understanding.
         </p>
+        <nav className="footer-links" aria-label="Footer navigation">
+          {visibleLinks.map((item, idx) => (
+            <React.Fragment key={item.href}>
+              {idx > 0 && (
+                <span className="footer-link-sep" aria-hidden="true">
+                  •
+                </span>
+              )}
+              <Link href={item.href} className="footer-nav-link">
+                {item.label}
+              </Link>
+            </React.Fragment>
+          ))}
+        </nav>
       </div>
     </footer>
   );

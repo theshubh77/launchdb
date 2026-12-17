@@ -16,7 +16,7 @@ interface SiteNavProps {
   mounted: boolean;
   onToggleTheme: () => void;
   onOpenSubmitModal?: () => void;
-  activePath?: "/" | "/changelog";
+  activePath?: "/" | "/changelog" | "/privacy";
 }
 
 /**
@@ -105,7 +105,7 @@ export default function SiteNav({
               <Plus size={18} weight="bold" />
               <span className="nav-submit-text">Submit Directory</span>
             </button>
-          ) : activePath === "/changelog" ? (
+          ) : activePath === "/changelog" || activePath === "/privacy" ? (
             <Link
               href="/"
               className="nav-submit-btn nav-browse-btn"

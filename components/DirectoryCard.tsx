@@ -16,6 +16,7 @@ import {
   cleanDirectoryName,
   getPlatformType,
 } from "../app/utils/directory";
+import { trackEvent } from "../app/utils/analytics";
 
 interface DirectoryCardProps {
   item: DirectoryItem;
@@ -131,6 +132,14 @@ export default function DirectoryCard({ item, theme }: DirectoryCardProps) {
           target="_blank"
           rel="noopener noreferrer"
           className="submit-btn"
+          onClick={() =>
+            trackEvent("directory_clicked", {
+              directory_name: cleanName,
+              platform: platform.class,
+              domain_rating: item.domain_rating ?? null,
+              domain: domain || null,
+            })
+          }
         >
           <span className="submit-btn-text">Submit Product</span>
           <ArrowUpRight size={18} />

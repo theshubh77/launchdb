@@ -9,6 +9,7 @@ import {
   sharedOpenGraphImages,
   sharedTwitterImages,
 } from "./utils/og";
+import PostHogProvider from "../components/PostHogProvider";
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -96,9 +97,11 @@ export default function RootLayout({
         />
       </head>
       <body>
-        {children}
-        <SpeedInsights />
-        <Analytics />
+        <PostHogProvider>
+          {children}
+          <SpeedInsights />
+          <Analytics />
+        </PostHogProvider>
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-1ZQ1FX3D8Q"
           strategy="afterInteractive"

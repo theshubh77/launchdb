@@ -52,6 +52,7 @@ import { addUtmToUrl, removeUtmFromUrl, validateSubmissionUrl } from "./utils/ur
 import { readNdjsonStream } from "./utils/ndjson";
 import { useTheme } from "./utils/useTheme";
 import { useHeroScrollEffect } from "./utils/useHeroScrollEffect";
+import { trackEvent } from "./utils/analytics";
 import {
   type DirectoryItem,
   type PlatformType,
@@ -368,7 +369,7 @@ export default function Home() {
   const [sessionAiCalloutDismissed, setSessionAiCalloutDismissed] = useState(false);
   const [rejectedAiLinks, setRejectedAiLinks] = useState<Record<string, RejectedLinkEntry>>({});
 
-  const dismissAiCallout = useCallback(() => {
+  const dismissAiCallout = useCallback((notifyAnalytics = true) => {
     setSessionAiCalloutDismissed(true);
     try {
       localStorage.setItem(AI_CALLOUT_STORAGE_KEY, "1");
@@ -377,6 +378,9 @@ export default function Home() {
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event(AI_CALLOUT_CHANGE_EVENT));
+    }
+    if (notifyAnalytics) {
+      trackEvent("ai_callout_dismissed");
     }
   }, []);
   
@@ -788,6 +792,7 @@ export default function Home() {
     (platform: PlatformFilter) => {
       if (platform === platformFilter) return;
       setPlatformFilter(platform);
+      trackEvent("filter_changed", { filter_type: "platform", value: platform });
       const nextText =
         platform === "all"
           ? SEARCH_PLACEHOLDER_ITEMS[0]
@@ -800,11 +805,50 @@ export default function Home() {
     [platformFilter, isSearchEmpty, transitionPlaceholder]
   );
 
+  const handleSelectDrFilter = useCallback(
+    (nextDr: DrFilter) => {
+      if (nextDr === drFilter) return;
+      setDrFilter(nextDr);
+      trackEvent("filter_changed", { filter_type: "dr", value: nextDr });
+    },
+    [drFilter]
+  );
+
+  const handleSelectSort = useCallback(
+    (nextSort: SortOption) => {
+      if (nextSort === sortBy) return;
+      setSortBy(nextSort);
+      trackEvent("sort_changed", { value: nextSort });
+    },
+    [sortBy]
+  );
+
+  const openSubmitModal = useCallback(
+    (targetFormType: "submit" | "report", source: string) => {
+      setIsSubmitModalOpen(true);
+      setFormType(targetFormType);
+      trackEvent("submission_modal_opened", { form_type: targetFormType, source });
+    },
+    []
+  );
+
+  const openAiModal = useCallback(
+    (source: "sparkle_button" | "feature_callout") => {
+      setIsAiModalOpen(true);
+      trackEvent("ai_generator_opened", {
+        source,
+        has_directory_name: newDirName.trim() !== "",
+      });
+    },
+    [newDirName]
+  );
+
   const handleResetFilters = useCallback(() => {
     setSearch("");
     setPlatformFilter("all");
     setDrFilter("all");
     setSortBy("curated");
+    trackEvent("filters_reset");
     setSearchPlaceholderState((prev) =>
       transitionPlaceholder(prev, SEARCH_PLACEHOLDER_ITEMS[0], 0, isSearchEmpty)
     );
@@ -1013,6 +1057,10 @@ export default function Home() {
         }
 
         didSucceed = true;
+        trackEvent("broken_link_reported", {
+          directory_name: directoryName,
+          reason,
+        });
         setSubmitStatus({
           success: true,
           message: "Your report has been submitted successfully!",
@@ -1458,6 +1506,10 @@ export default function Home() {
 
       if (completedSuccess) {
         const finalIssue = completedSuccess as { issueUrl: string; issueNumber: number };
+        trackEvent("directory_submitted", {
+          platform: validatedPlatform,
+          issue_number: finalIssue.issueNumber,
+        });
         submitSuccessTimerRef.current = setTimeout(() => {
           if (!submitMountedRef.current) return;
           setSubmitStatus({
@@ -1745,7 +1797,7 @@ export default function Home() {
           theme={theme}
           mounted={mounted}
           onToggleTheme={toggleTheme}
-          onOpenSubmitModal={() => setIsSubmitModalOpen(true)}
+          onOpenSubmitModal={() => openSubmitModal("submit", "nav")}
           activePath="/"
         />
 
@@ -1984,7 +2036,7 @@ export default function Home() {
                         aria-selected={isSelected}
                         className={`toolbar-option ${isSelected ? "selected" : ""}`}
                         onClick={() => {
-                          setDrFilter(option.value);
+                          handleSelectDrFilter(option.value);
                           setIsDrDropdownOpen(false);
                         }}
                       >
@@ -2036,7 +2088,7 @@ export default function Home() {
                         aria-selected={isSelected}
                         className={`toolbar-option ${isSelected ? "selected" : ""}`}
                         onClick={() => {
-                          setSortBy(option.value);
+                          handleSelectSort(option.value);
                           setIsSortDropdownOpen(false);
                         }}
                       >
@@ -2142,8 +2194,7 @@ export default function Home() {
                   href="?submit" 
                   onClick={(e) => { 
                     e.preventDefault(); 
-                    setIsSubmitModalOpen(true); 
-                    setFormType("submit"); 
+                    openSubmitModal("submit", "faq");
                   }} 
                   className="modal-link"
                 >
@@ -2172,8 +2223,7 @@ export default function Home() {
                   href="?report" 
                   onClick={(e) => { 
                     e.preventDefault(); 
-                    setIsSubmitModalOpen(true); 
-                    setFormType("report"); 
+                    openSubmitModal("report", "faq");
                   }} 
                   className="modal-link"
                 >
@@ -2233,7 +2283,7 @@ export default function Home() {
                         role="option"
                         aria-selected={isSelected}
                         className={`mobile-sort-option ${isSelected ? "selected" : ""}`}
-                        onClick={() => setSortBy(option.value)}
+                        onClick={() => handleSelectSort(option.value)}
                       >
                         <span>{option.label}</span>
                         {isSelected && <Check size={14} weight="bold" />}
@@ -2263,7 +2313,7 @@ export default function Home() {
                         role="option"
                         aria-selected={isSelected}
                         className={`mobile-dr-option ${isSelected ? "selected" : ""}`}
-                        onClick={() => setDrFilter(option.value)}
+                        onClick={() => handleSelectDrFilter(option.value)}
                       >
                         <span>{option.label}</span>
                         <span className="toolbar-option-meta">
@@ -2480,7 +2530,7 @@ export default function Home() {
                       />
                       <button
                         type="button"
-                        onClick={() => setIsAiModalOpen(true)}
+                        onClick={() => openAiModal("sparkle_button")}
                         className={`description-ai-btn ${showAiCallout ? "is-highlighted" : ""}`}
                         title="Generate with AI"
                         aria-label="Generate with AI"
@@ -2508,7 +2558,7 @@ export default function Home() {
                           <button
                             type="button"
                             className="ai-feature-callout-try"
-                            onClick={() => setIsAiModalOpen(true)}
+                            onClick={() => openAiModal("feature_callout")}
                             disabled={isSubmitting}
                           >
                             Try AI
@@ -2516,7 +2566,7 @@ export default function Home() {
                           <button
                             type="button"
                             className="ai-feature-callout-close"
-                            onClick={dismissAiCallout}
+                            onClick={() => dismissAiCallout(true)}
                             aria-label="Dismiss AI feature callout"
                             title="Dismiss"
                           >
@@ -2866,9 +2916,13 @@ export default function Home() {
           }
           onClose={() => setIsAiModalOpen(false)}
           onApplyGenerated={({ name, description, link, platform }) => {
-            dismissAiCallout();
+            dismissAiCallout(false);
             resetSubmitVerificationState();
             const shouldFillName = newDirName.trim() === "" && Boolean(name);
+            trackEvent("ai_description_applied", {
+              platform,
+              generated_name: shouldFillName,
+            });
             if (shouldFillName && name) {
               setNewDirName((prev) => (prev.trim() ? prev : name.slice(0, 30)));
             }
