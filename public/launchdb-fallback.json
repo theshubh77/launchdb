@@ -1282,9 +1282,9 @@
     "id": 163,
     "name": "SaaSBoard",
     "description": "An interactive visual grid directory where SaaS founders can claim tiles to showcase their products and gain early traction.",
-    "domain_rating": 5,
+    "domain_rating": 10,
     "submission_link": "https://saasboard.app/",
-    "dr_last_updated": "2026-11-18"
+    "dr_last_updated": "2026-12-18"
   },
   {
     "id": 164,
@@ -2100,5 +2100,29 @@
     "domain_rating": 39,
     "submission_link": "https://shipx.live/launch",
     "dr_last_updated": "2026-12-17"
+  },
+  {
+    "id": 267,
+    "name": "ShowInPublic",
+    "description": "A monthly product launchpad and directory where indie makers launch products for free and earn community upvotes.",
+    "domain_rating": 4,
+    "submission_link": "https://showinpublic.com/launches",
+    "dr_last_updated": "2026-12-18"
+  },
+  {
+    "id": 268,
+    "name": "Launch Indie Apps",
+    "description": "A human-reviewed launchpad and directory for indie iOS apps offering free listings and scheduled launch days.",
+    "domain_rating": 25,
+    "submission_link": "https://launchindieapps.com/submit",
+    "dr_last_updated": "2026-12-18"
+  },
+  {
+    "id": 269,
+    "name": "Orynth",
+    "description": "A launchpad and discovery directory where builders list early-stage products and connect with communities.",
+    "domain_rating": 73,
+    "submission_link": "https://www.orynth.dev/projects/submit",
+    "dr_last_updated": "2026-12-18"
   }
 ]
